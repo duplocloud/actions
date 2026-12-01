@@ -228,6 +228,25 @@ if [ "$rc" -eq 0 ] \
   && [ "$(grep -c 'gh release create' "$WORK/log")" = 1 ]; then ok
 else bad "rc=$rc $(cat "$WORK/out")"; fi
 
+t "a published prerelease matches when only the letter case differs"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
+export NUGET_SDK_VERSIONS="1.2.0-beta1" INPUT_SDK_VERSIONS="1.2.0-Beta1" BUILD_SDKS="1.2.0-Beta1"
+export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; '$WORK/fakebuild.sh'"
+rc="$(run_release)"
+if [ "$rc" -eq 0 ] \
+  && grep -q '^DUPLO_SDK_VERSIONS=1.2.0-Beta1$' "$WORK/buildenv" \
+  && ! grep -q 'is not on nuget.org' "$WORK/out" \
+  && [ "$(grep -c 'gh release create' "$WORK/log")" = 1 ]; then ok
+else bad "rc=$rc $(cat "$WORK/out")"; fi
+
+t "a dot in an sdk version does not match a different published version"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1x2x0" INPUT_SDK_VERSIONS="1.2.0"
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
 t "sdk-versions that nuget.org does not publish fail before the build"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2"

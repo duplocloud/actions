@@ -101,7 +101,8 @@ if [ -n "$sdk_versions" ]; then
   sdk_kept=()
   while IFS= read -r sdk_one; do
     [ -n "$sdk_one" ] || continue
-    if printf '%s\n' "$sdk_published" | grep -qx "$sdk_one"; then
+    # The flat-container index lowercases each version, and a dot in a version is not a wildcard.
+    if grep -Fxqi -- "$sdk_one" <<<"$sdk_published"; then
       sdk_kept+=("$sdk_one")
     else
       echo "::warning::Duplocloud.AiHelpdesk.Sdk $sdk_one is not on nuget.org, so this run does not build it."
