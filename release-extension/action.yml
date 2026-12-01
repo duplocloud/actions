@@ -14,7 +14,9 @@ inputs:
     description: Changelog text for the version, for a single-extension repository.
     required: false
   sdk-versions:
-    description: Newline-separated SDK versions the build produced a bundle for. Empty means one default bundle.
+    description: >-
+      Newline-separated SDK versions the build produced a bundle for. Empty means one default bundle.
+      A version nuget.org does not publish is skipped.
     required: false
   publish:
     description: Publish a version when this run registered its first build. A version already published is left alone.

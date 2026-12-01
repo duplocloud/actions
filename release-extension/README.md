@@ -140,6 +140,9 @@ signing-key screens in `docs/platform_owner/agent-publishers.md`, both in the co
   or upgrade the devkit.
 - When `sdk-versions` lists versions the build produced no bundle for, the job fails naming the devkit upgrade, before
   anything is signed.
+- An `sdk-versions` entry that nuget.org does not publish as `Duplocloud.AiHelpdesk.Sdk` is skipped, with a warning,
+  and the run builds the versions it does publish. The job fails before the build when none are published, or when
+  that version list cannot be read.
 - In a DuploCloud organization, a release at an existing tag that has no `.sig` beside its bundle fails before anything
   is registered, since it was cut before the repository signed and cannot gain a signature. Bump `manifest.version` to
   release a signed build. Elsewhere that release registers unsigned.

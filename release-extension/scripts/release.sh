@@ -89,6 +89,30 @@ if duplo_org && [ -n "${INPUT_ARMDOT_LICENSE:-}" ]; then
   done
   export DUPLO_ARMDOT_DIR="$armdot_dir"
 fi
+# Feed mode restores each listed SDK from nuget.org. A version that is not published cannot build, and the
+# missing zip then fails the release. Drop those versions and build the ones the feed has. No version left fails
+# the run. An empty input stays host mode and does not ask the feed.
+if [ -n "$sdk_versions" ]; then
+  sdk_index="$(curl -fsSL -m 30 'https://api.nuget.org/v3-flatcontainer/duplocloud.aihelpdesk.sdk/index.json')" \
+    || { echo "::error::could not read Duplocloud.AiHelpdesk.Sdk versions from nuget.org."; exit 1; }
+  sdk_published="$(printf '%s' "$sdk_index" | jq -r '(.versions // [])[]')" \
+    || { echo "::error::nuget.org returned no Duplocloud.AiHelpdesk.Sdk version list."; exit 1; }
+  [ -n "$sdk_published" ] || { echo "::error::nuget.org returned no Duplocloud.AiHelpdesk.Sdk version list."; exit 1; }
+  sdk_kept=()
+  while IFS= read -r sdk_one; do
+    [ -n "$sdk_one" ] || continue
+    if printf '%s\n' "$sdk_published" | grep -qx "$sdk_one"; then
+      sdk_kept+=("$sdk_one")
+    else
+      echo "::warning::Duplocloud.AiHelpdesk.Sdk $sdk_one is not on nuget.org, so this run does not build it."
+    fi
+  done < <(printf '%s\n' "$sdk_versions" | tr -d '\r' | tr ',' '\n' | tr ' ' '\n')
+  if [ "${#sdk_kept[@]}" -eq 0 ]; then
+    echo "::error::none of the sdk-versions are published Duplocloud.AiHelpdesk.Sdk packages on nuget.org."
+    exit 1
+  fi
+  sdk_versions="$(printf '%s\n' "${sdk_kept[@]}")"
+fi
 DUPLO_SDK_VERSIONS="$(printf '%s' "$sdk_versions" | paste -sd, -)"; export DUPLO_SDK_VERSIONS
 echo "==> Building with $build_command"
 # Strip the release credentials from the build's environment, so a build-command that runs an install script on the
