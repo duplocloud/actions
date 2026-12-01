@@ -99,7 +99,7 @@ if [ "$devkit_build" = 1 ] && [ -n "$sdk_versions" ]; then
   sdk_index="$(curl -fsSL -m 30 'https://api.nuget.org/v3-flatcontainer/duplocloud.aihelpdesk.sdk/index.json')" \
     || { echo "::error::could not read Duplocloud.AiHelpdesk.Sdk versions from nuget.org."; exit 1; }
   sdk_published="$(printf '%s' "$sdk_index" | jq -r '(.versions // [])[]')" \
-    || { echo "::error::nuget.org returned no Duplocloud.AiHelpdesk.Sdk version list."; exit 1; }
+    || { echo "::error::nuget.org's Duplocloud.AiHelpdesk.Sdk index is not JSON."; exit 1; }
   [ -n "$sdk_published" ] || { echo "::error::nuget.org returned no Duplocloud.AiHelpdesk.Sdk version list."; exit 1; }
   sdk_kept=()
   while IFS= read -r sdk_one; do

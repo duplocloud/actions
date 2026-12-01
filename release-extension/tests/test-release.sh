@@ -271,7 +271,7 @@ fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='<html>'
 export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
 rc="$(run_release)"
-[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'no Duplocloud.AiHelpdesk.Sdk version list' "$WORK/out" \
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'index is not JSON' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
 
 t "a build that is not devkit's keeps an sdk version nuget.org does not publish"
