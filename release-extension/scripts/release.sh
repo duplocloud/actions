@@ -62,8 +62,10 @@ check_text_inputs "${#dirs[@]}" || exit 1
 # back to a local target that does not exist on a runner. Named here so the failure says which secret is missing
 # rather than which port refused the connection. A run that sets sdk-versions, or a build-command that is not
 # devkit's, is left to its own checks.
+devkit_build=0
 case "$build_command" in
   *build-all.sh*|*build-extension.sh*)
+    devkit_build=1
     if [ -z "$sdk_versions" ]; then
       for v in DUPLO_HOST DUPLO_TOKEN; do
         [ -n "${!v:-}" ] && continue
@@ -91,8 +93,9 @@ if duplo_org && [ -n "${INPUT_ARMDOT_LICENSE:-}" ]; then
 fi
 # Feed mode restores each listed SDK from nuget.org. A version that is not published cannot build, and the
 # missing zip then fails the release. Drop those versions and build the ones the feed has. No version left fails
-# the run. An empty input stays host mode and does not ask the feed.
-if [ -n "$sdk_versions" ]; then
+# the run. An empty input stays host mode and does not ask the feed. Only devkit's build does this. Another
+# build-command keeps the list it was given.
+if [ "$devkit_build" = 1 ] && [ -n "$sdk_versions" ]; then
   sdk_index="$(curl -fsSL -m 30 'https://api.nuget.org/v3-flatcontainer/duplocloud.aihelpdesk.sdk/index.json')" \
     || { echo "::error::could not read Duplocloud.AiHelpdesk.Sdk versions from nuget.org."; exit 1; }
   sdk_published="$(printf '%s' "$sdk_index" | jq -r '(.versions // [])[]')" \

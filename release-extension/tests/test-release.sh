@@ -220,7 +220,8 @@ t "an sdk version nuget.org does not publish is skipped and the published one is
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
 export NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2,1.1.13" BUILD_SDKS="1.1.13"
-export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; '$WORK/fakebuild.sh'"
+mkdir -p scripts; cp "$WORK/fakebuild.sh" scripts/build-extension.sh
+export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; ./scripts/build-extension.sh"
 rc="$(run_release)"
 if [ "$rc" -eq 0 ] \
   && grep -q '^DUPLO_SDK_VERSIONS=1.1.13$' "$WORK/buildenv" \
@@ -232,7 +233,8 @@ t "a published prerelease matches when only the letter case differs"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
 export NUGET_SDK_VERSIONS="1.2.0-beta1" INPUT_SDK_VERSIONS="1.2.0-Beta1" BUILD_SDKS="1.2.0-Beta1"
-export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; '$WORK/fakebuild.sh'"
+mkdir -p scripts; cp "$WORK/fakebuild.sh" scripts/build-extension.sh
+export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; ./scripts/build-extension.sh"
 rc="$(run_release)"
 if [ "$rc" -eq 0 ] \
   && grep -q '^DUPLO_SDK_VERSIONS=1.2.0-Beta1$' "$WORK/buildenv" \
@@ -243,6 +245,7 @@ else bad "rc=$rc $(cat "$WORK/out")"; fi
 t "a dot in an sdk version does not match a different published version"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1x2x0" INPUT_SDK_VERSIONS="1.2.0"
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
 rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
@@ -250,6 +253,7 @@ rc="$(run_release)"
 t "an sdk version that is only a prefix of a published one fails before the build"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1.2.0-beta1" INPUT_SDK_VERSIONS="1.2.0"
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
 rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
@@ -257,6 +261,7 @@ rc="$(run_release)"
 t "sdk-versions that nuget.org does not publish fail before the build"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2"
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
 rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
@@ -264,13 +269,28 @@ rc="$(run_release)"
 t "a nuget.org SDK index that is not JSON fails before the build"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='<html>'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
 rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'no Duplocloud.AiHelpdesk.Sdk version list' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
 
+t "a build that is not devkit's keeps an sdk version nuget.org does not publish"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
+export NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2" BUILD_SDKS="1.2.2"
+export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; '$WORK/fakebuild.sh'"
+rc="$(run_release)"
+if [ "$rc" -eq 0 ] \
+  && grep -q '^DUPLO_SDK_VERSIONS=1.2.2$' "$WORK/buildenv" \
+  && ! grep -q 'duplocloud.aihelpdesk.sdk/index.json' "$WORK/log" \
+  && ! grep -q 'is not on nuget.org' "$WORK/out" \
+  && [ "$(grep -c 'gh release create' "$WORK/log")" = 1 ]; then ok
+else bad "rc=$rc $(cat "$WORK/out")"; fi
+
 t "an unreadable nuget.org SDK index fails before the build"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" CONSOLE_FAIL='nuget.org'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
 rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'could not read Duplocloud.AiHelpdesk.Sdk versions' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
