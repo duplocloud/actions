@@ -108,6 +108,9 @@ case "$method $url" in
   "POST "*"/artifacts/")
     jq -c --argjson a "$data" '. + [$a]' "$CONSOLE/artifacts.json" 2>/dev/null > "$CONSOLE/a.tmp" || echo "[$data]" > "$CONSOLE/a.tmp"
     mv "$CONSOLE/a.tmp" "$CONSOLE/artifacts.json"; emit 200 "$data" ;;
+  "GET "*"/duplocloud.aihelpdesk.sdk/index.json")
+    if [ -n "${NUGET_SDK_BODY:-}" ]; then printf '%s' "$NUGET_SDK_BODY"; exit 0; fi
+    jq -nc --arg vs "${NUGET_SDK_VERSIONS:-1.0.6 1.0.7}" '{versions: ($vs | split(" "))}' ;;
   *) emit 404 '{"detail":"no stub route"}' ;;
 esac
 EOF

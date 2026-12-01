@@ -62,8 +62,10 @@ check_text_inputs "${#dirs[@]}" || exit 1
 # back to a local target that does not exist on a runner. Named here so the failure says which secret is missing
 # rather than which port refused the connection. A run that sets sdk-versions, or a build-command that is not
 # devkit's, is left to its own checks.
+devkit_build=0
 case "$build_command" in
   *build-all.sh*|*build-extension.sh*)
+    devkit_build=1
     if [ -z "$sdk_versions" ]; then
       for v in DUPLO_HOST DUPLO_TOKEN; do
         [ -n "${!v:-}" ] && continue
@@ -73,6 +75,46 @@ case "$build_command" in
       done
     fi ;;
 esac
+
+# Feed mode restores each listed SDK from nuget.org. A version that is not published cannot build, and the
+# missing zip then fails the release. Drop those versions and build the ones the feed has. No version left fails
+# the run. An empty input stays host mode and does not ask the feed. Only devkit's build does this. Another
+# build-command keeps the list it was given.
+if [ "$devkit_build" = 1 ] && [ -n "$sdk_versions" ]; then
+  sdk_index="$(curl -fsSL --retry 3 --retry-all-errors -m 30 \
+    'https://api.nuget.org/v3-flatcontainer/duplocloud.aihelpdesk.sdk/index.json')" \
+    || { echo "::error::could not read Duplocloud.AiHelpdesk.Sdk versions from nuget.org."; exit 1; }
+  printf '%s' "$sdk_index" | jq -e . >/dev/null \
+    || { echo "::error::nuget.org's Duplocloud.AiHelpdesk.Sdk index is not JSON."; exit 1; }
+  printf '%s' "$sdk_index" | jq -e '(.versions | type) == "array"' >/dev/null \
+    || { echo "::error::nuget.org's Duplocloud.AiHelpdesk.Sdk index has no version array."; exit 1; }
+  sdk_published="$(printf '%s' "$sdk_index" | jq -r '.versions[]')"
+  [ -n "$sdk_published" ] || { echo "::error::nuget.org returned no Duplocloud.AiHelpdesk.Sdk version list."; exit 1; }
+  sdk_kept=()
+  sdk_skipped=()
+  while IFS= read -r sdk_one; do
+    [ -n "$sdk_one" ] || continue
+    # The flat-container index lowercases each version, and a dot in a version is not a wildcard.
+    if grep -Fxqi -- "$sdk_one" <<<"$sdk_published"; then
+      sdk_kept+=("$sdk_one")
+    else
+      sdk_skipped+=("$sdk_one")
+      echo "::warning::Duplocloud.AiHelpdesk.Sdk $sdk_one is not on nuget.org, so this run does not build it."
+    fi
+  done < <(printf '%s\n' "$sdk_versions" | tr -d '\r' | tr ',' '\n' | tr ' ' '\n')
+  if [ "${#sdk_kept[@]}" -eq 0 ]; then
+    echo "::error::none of the sdk-versions are published Duplocloud.AiHelpdesk.Sdk packages on nuget.org."
+    exit 1
+  fi
+  # A green run's warning is easy to miss.
+  if [ "${#sdk_skipped[@]}" -gt 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "### SDK versions nuget.org does not publish"
+      printf -- '- `%s`\n' "${sdk_skipped[@]}"
+    } >> "$GITHUB_STEP_SUMMARY"
+  fi
+  sdk_versions="$(printf '%s\n' "${sdk_kept[@]}")"
+fi
 
 # --- License and build. The license applies only in DuploCloud's organizations, where it is required above. -------
 if duplo_org && [ -n "${INPUT_ARMDOT_LICENSE:-}" ]; then

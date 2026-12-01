@@ -74,7 +74,7 @@ base_env() {
   export INPUT_SIGNING_KEY="" INPUT_SIGNING_CERT="" INPUT_ARMDOT_LICENSE="" INPUT_ARMDOT_CONFIG_TOKEN="cfg-token-abc"
   export INPUT_SDK_VERSIONS="" INPUT_PUBLISH="false"
   export INPUT_NAME="" INPUT_DESCRIPTION="" INPUT_CHANGELOG="" INPUT_CONSOLE_TEAM=""
-  unset AWS_ACCESS_KEY_ID BUILD_SDKS BUILD_STAMP
+  unset AWS_ACCESS_KEY_ID BUILD_SDKS BUILD_STAMP NUGET_SDK_VERSIONS NUGET_SDK_BODY CONSOLE_FAIL
 }
 run_release() { ( "$HERE/../scripts/release.sh" ) >"$WORK/out" 2>&1; echo $?; }
 
@@ -215,6 +215,107 @@ if [ "$rc" -eq 0 ] \
   && [ "$(grep -- '-X POST' "$WORK/log" | grep -c '/artifacts/$')" = 2 ] \
   && [ "$(grep -- '-X POST' "$WORK/log" | grep -c '/versions/$')" = 1 ]; then ok
 else bad "rc=$rc; creates=$(grep -c 'gh release create' "$WORK/log")"; fi
+
+t "an sdk version nuget.org does not publish is skipped and the published one is released"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
+export NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2,1.1.13" BUILD_SDKS="1.1.13"
+export GITHUB_STEP_SUMMARY="$WORK/summary"
+mkdir -p scripts; cp "$WORK/fakebuild.sh" scripts/build-extension.sh
+export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; ./scripts/build-extension.sh"
+rc="$(run_release)"
+if [ "$rc" -eq 0 ] \
+  && grep -q '^DUPLO_SDK_VERSIONS=1.1.13$' "$WORK/buildenv" \
+  && grep -q 'Duplocloud.AiHelpdesk.Sdk 1.2.2 is not on nuget.org' "$WORK/out" \
+  && grep -q -- '- `1.2.2`' "$WORK/summary" \
+  && grep -q -- '--retry 3' "$WORK/log" \
+  && [ "$(grep -c 'gh release create' "$WORK/log")" = 1 ]; then ok
+else bad "rc=$rc $(cat "$WORK/out")"; fi
+
+t "a published prerelease matches when only the letter case differs"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
+export NUGET_SDK_VERSIONS="1.2.0-beta1" INPUT_SDK_VERSIONS="1.2.0-Beta1" BUILD_SDKS="1.2.0-Beta1"
+mkdir -p scripts; cp "$WORK/fakebuild.sh" scripts/build-extension.sh
+export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; ./scripts/build-extension.sh"
+rc="$(run_release)"
+if [ "$rc" -eq 0 ] \
+  && grep -q '^DUPLO_SDK_VERSIONS=1.2.0-Beta1$' "$WORK/buildenv" \
+  && ! grep -q 'is not on nuget.org' "$WORK/out" \
+  && [ "$(grep -c 'gh release create' "$WORK/log")" = 1 ]; then ok
+else bad "rc=$rc $(cat "$WORK/out")"; fi
+
+t "a dot in an sdk version does not match a different published version"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1x2x0" INPUT_SDK_VERSIONS="1.2.0"
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "an sdk version that is only a prefix of a published one fails before the build"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1.2.0-beta1" INPUT_SDK_VERSIONS="1.2.0"
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "sdk-versions that nuget.org does not publish fail before the build"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2"
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a nuget.org SDK index that is not JSON fails before the build"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='<html>'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'index is not JSON' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a nuget.org SDK index with no version array fails before the build"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='{"versions":"1.0.6"}'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'has no version array' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a bad nuget.org SDK index fails before the ArmDot files are fetched"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=duplocloud INPUT_SIGNING_KEY=k INPUT_SIGNING_CERT=c
+export INPUT_ARMDOT_LICENSE="$(printf lic | base64)" INPUT_ARMDOT_CONFIG_TOKEN=cfg
+export INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='<html>'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && [ ! -f "$RUNNER_TEMP/armdot.key" ] \
+  && ! grep -q 'contents/armdot' "$WORK/log" && grep -q 'index is not JSON' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a build that is not devkit's keeps an sdk version nuget.org does not publish"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
+export NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2" BUILD_SDKS="1.2.2"
+export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; '$WORK/fakebuild.sh'"
+rc="$(run_release)"
+if [ "$rc" -eq 0 ] \
+  && grep -q '^DUPLO_SDK_VERSIONS=1.2.2$' "$WORK/buildenv" \
+  && ! grep -q 'duplocloud.aihelpdesk.sdk/index.json' "$WORK/log" \
+  && ! grep -q 'is not on nuget.org' "$WORK/out" \
+  && [ "$(grep -c 'gh release create' "$WORK/log")" = 1 ]; then ok
+else bad "rc=$rc $(cat "$WORK/out")"; fi
+
+t "an unreadable nuget.org SDK index fails before the build"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" CONSOLE_FAIL='nuget.org'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'could not read Duplocloud.AiHelpdesk.Sdk versions' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
 
 # --- Publish -------------------------------------------------------------------------------------
 t "publish true publishes the version on its first build"
