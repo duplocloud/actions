@@ -247,6 +247,13 @@ rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
 
+t "an sdk version that is only a prefix of a published one fails before the build"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1.2.0-beta1" INPUT_SDK_VERSIONS="1.2.0"
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'none of the sdk-versions are published' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
 t "sdk-versions that nuget.org does not publish fail before the build"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2"
