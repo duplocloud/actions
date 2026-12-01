@@ -220,12 +220,15 @@ t "an sdk version nuget.org does not publish is skipped and the published one is
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext AWS_ACCESS_KEY_ID=x
 export NUGET_SDK_VERSIONS="1.1.13" INPUT_SDK_VERSIONS="1.2.2,1.1.13" BUILD_SDKS="1.1.13"
+export GITHUB_STEP_SUMMARY="$WORK/summary"
 mkdir -p scripts; cp "$WORK/fakebuild.sh" scripts/build-extension.sh
 export INPUT_BUILD_COMMAND="env > '$WORK/buildenv'; ./scripts/build-extension.sh"
 rc="$(run_release)"
 if [ "$rc" -eq 0 ] \
   && grep -q '^DUPLO_SDK_VERSIONS=1.1.13$' "$WORK/buildenv" \
   && grep -q 'Duplocloud.AiHelpdesk.Sdk 1.2.2 is not on nuget.org' "$WORK/out" \
+  && grep -q -- '- `1.2.2`' "$WORK/summary" \
+  && grep -q -- '--retry 3' "$WORK/log" \
   && [ "$(grep -c 'gh release create' "$WORK/log")" = 1 ]; then ok
 else bad "rc=$rc $(cat "$WORK/out")"; fi
 
@@ -272,6 +275,25 @@ export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='
 export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
 rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'index is not JSON' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a nuget.org SDK index with no version array fails before the build"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=acme INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='{"versions":"1.0.6"}'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'has no version array' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a bad nuget.org SDK index fails before the ArmDot files are fetched"
+fresh_repo; base_env
+export GITHUB_REPOSITORY_OWNER=duplocloud INPUT_SIGNING_KEY=k INPUT_SIGNING_CERT=c
+export INPUT_ARMDOT_LICENSE="$(printf lic | base64)" INPUT_ARMDOT_CONFIG_TOKEN=cfg
+export INPUT_SDK_VERSIONS="1.1.13" NUGET_SDK_BODY='<html>'
+export INPUT_BUILD_COMMAND=./scripts/build-extension.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && [ ! -f "$RUNNER_TEMP/armdot.key" ] \
+  && ! grep -q 'contents/armdot' "$WORK/log" && grep -q 'index is not JSON' "$WORK/out" \
   && ok || bad "rc=$rc $(cat "$WORK/out")"
 
 t "a build that is not devkit's keeps an sdk version nuget.org does not publish"

@@ -16,7 +16,7 @@ inputs:
   sdk-versions:
     description: >-
       Newline-separated SDK versions the build produced a bundle for. Empty means one default bundle.
-      Devkit's build skips a version nuget.org does not publish.
+      Devkit's build also accepts commas and spaces, and skips a version nuget.org does not publish.
     required: false
   publish:
     description: Publish a version when this run registered its first build. A version already published is left alone.

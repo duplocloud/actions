@@ -13,7 +13,7 @@ a console key.
 | `console-url` | no | `https://console.duplocloud.com` | The console base URL. |
 | `console-team` | no | | The console team whose agents routes to use. Empty uses the staff routes, which need `view_agents`. |
 | `build-command` | no | `./scripts/build-all.sh` | The repository's build, run before anything is signed or released. |
-| `sdk-versions` | no | | Newline-separated SDK versions the build produced a bundle for. Empty means one default bundle. |
+| `sdk-versions` | no | | Newline-separated SDK versions the build produced a bundle for. Empty means one default bundle. Devkit's build also accepts commas and spaces. |
 | `name` | no | | Agent display name for a single-extension repository. Defaults to the manifest's `name`, then its `id`. |
 | `description` | no | | Agent description for a single-extension repository. Defaults to the manifest's `description`. |
 | `changelog` | no | | Changelog text for the version, for a single-extension repository. |
@@ -141,8 +141,9 @@ signing-key screens in `docs/platform_owner/agent-publishers.md`, both in the co
 - When `sdk-versions` lists versions the build produced no bundle for, the job fails naming the devkit upgrade, before
   anything is signed.
 - For devkit's build, an `sdk-versions` entry that nuget.org does not publish as `Duplocloud.AiHelpdesk.Sdk` is
-  skipped, with a warning, and the run builds the versions it does publish. The job fails before the build when none
-  are published, or when that version list cannot be read. Another build-command keeps the list it was given.
+  skipped. The run warns, lists the skipped versions in the step summary, and builds the versions the feed publishes.
+  The match is that version string, ignoring case, so `1.2` does not match `1.2.0`. The job fails before the build
+  when none are published, or when the version list cannot be read. Another build-command keeps the text it was given.
 - In a DuploCloud organization, a release at an existing tag that has no `.sig` beside its bundle fails before anything
   is registered, since it was cut before the repository signed and cannot gain a signature. Bump `manifest.version` to
   release a signed build. Elsewhere that release registers unsigned.
