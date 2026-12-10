@@ -176,15 +176,26 @@ jobs:
             exit 1
           fi
 
-          # Exchanged tokens must not manage trusts, users or tokens.
-          status=$(call /v3/auth/oidctrusts)
-          if [ "$status" != 403 ]; then
-            echo "::error::GET /v3/auth/oidctrusts with an exchanged token returned HTTP $status; expected 403."
+          # An exchanged token must not mint a permanent API token for its user, even though the user itself may.
+          status=$(curl --silent --show-error --max-time 30 --request POST \
+            --header 'Accept: application/json' \
+            --header "Authorization: Bearer $DUPLO_TOKEN" \
+            --output "$body" --write-out '%{http_code}' "$DUPLO_HOST/user/token/oidc-live-test-escalation")
+          if [ "$status" != 403 ] || ! jq -e '.error == "federated_principal_not_allowed"' "$body" >/dev/null; then
+            echo "::error::POST /user/token with an exchanged token returned HTTP $status; expected 403 federated_principal_not_allowed."
             exit 1
           fi
+
+          # Nor may it read or manage trusts.
+          status=$(call /v3/auth/oidctrusts)
+          case "$status" in
+            401|403) ;;
+            *) echo "::error::GET /v3/auth/oidctrusts with an exchanged token returned HTTP $status; expected 401 or 403."; exit 1 ;;
+          esac
           {
             echo '- Forged subject token: rejected with invalid_grant'
             echo '- GET /admin/GetTenantsForUser: HTTP 200 with a JSON array'
             echo '- Tenant-scoped GET GetTenantCloudPlatforms (ContainerManagement): HTTP 200'
-            echo '- GET /v3/auth/oidctrusts with the exchanged token: HTTP 403'
+            echo '- POST /user/token with the exchanged token: HTTP 403 federated_principal_not_allowed'
+            echo "- GET /v3/auth/oidctrusts with the exchanged token: HTTP $status"
           } >> "$GITHUB_STEP_SUMMARY"
