@@ -177,7 +177,7 @@ jobs:
           fi
 
           # An exchanged token must not mint a permanent API token for its user, even though the user itself may.
-          status=$(curl --silent --show-error --max-time 30 --request POST \
+          status=$(curl --silent --show-error --max-time 30 --request POST --header 'Content-Type: application/json' --data '{}' \
             --header 'Accept: application/json' \
             --header "Authorization: Bearer $DUPLO_TOKEN" \
             --output "$body" --write-out '%{http_code}' "$DUPLO_HOST/user/token/oidc-live-test-escalation")
