@@ -1,15 +1,28 @@
-name: Test OIDC login against HelpDesk
+name: Test OIDC login against a live DuploCloud host
 
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Which product to test. The host comes from the DUPLO_HELPDESK_TEST_HOST or DUPLO_CORE_TEST_HOST repository variable.
+        required: true
+        default: helpdesk
+        type: choice
+        options:
+          - helpdesk
+          - duplo-core
       trust_name:
-        description: OIDC trust name configured in HelpDesk
+        description: OIDC trust name configured on the target
         required: true
         default: github
         type: string
       audience:
         description: Exact trust audience (empty uses DUPLO_HOST)
+        required: false
+        default: ''
+        type: string
+      duplo_host:
+        description: Optional HTTPS host that overrides the target's default
         required: false
         default: ''
         type: string
@@ -24,10 +37,34 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      DUPLO_HOST: https://helpdesk-dev01.test21-apps.duplocloud.net
     steps:
       - uses: actions/checkout@v7
+
+      - name: Resolve the target host
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+          HOST_OVERRIDE: ${{ inputs.duplo_host }}
+          HELPDESK_HOST: ${{ vars.DUPLO_HELPDESK_TEST_HOST }}
+          CORE_HOST: ${{ vars.DUPLO_CORE_TEST_HOST }}
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            helpdesk) host="${HOST_OVERRIDE:-${HELPDESK_HOST:-https://helpdesk-dev01.test21-apps.duplocloud.net}}"; var=DUPLO_HELPDESK_TEST_HOST ;;
+            duplo-core) host="${HOST_OVERRIDE:-$CORE_HOST}"; var=DUPLO_CORE_TEST_HOST ;;
+            *) echo "::error::Unknown target '$TARGET'."; exit 1 ;;
+          esac
+          if [ -z "$host" ]; then
+            echo "::error::No $TARGET host: set the $var repository variable or pass duplo_host."
+            exit 1
+          fi
+          host=$(printf '%s' "$host" | sed 's:/*$::')
+          if ! [[ "$host" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+            echo '::error::The host must be a bare HTTPS origin, such as https://example.duplocloud.net.'
+            exit 1
+          fi
+          echo "DUPLO_HOST=$host" >> "$GITHUB_ENV"
+          echo "Testing $TARGET at $host"
 
       - name: Confirm the API requires authentication
         shell: bash
@@ -41,6 +78,27 @@ jobs:
             *) echo "::error::Expected anonymous HTTP 401/403; received HTTP $status."; exit 1 ;;
           esac
 
+      - name: Reject an exchange with a forged subject token
+        if: inputs.target == 'duplo-core'
+        shell: bash
+        env:
+          TRUST_NAME: ${{ inputs.trust_name }}
+        run: |
+          set -euo pipefail
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          trust=$(jq -rn --arg v "$TRUST_NAME" '$v|@uri')
+          status=$(curl --silent --show-error --max-time 30 \
+            --header 'Content-Type: application/json' --header 'Accept: application/json' \
+            --data '{"grant_type":"urn:ietf:params:oauth:grant-type:token-exchange","subject_token_type":"urn:ietf:params:oauth:token-type:jwt","subject_token":"eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln"}' \
+            --output "$response" --write-out '%{http_code}' \
+            "$DUPLO_HOST/v3/auth/oidc/$trust/token")
+          if [ "$status" != 400 ] || ! jq -e '.error == "invalid_grant"' "$response" >/dev/null; then
+            echo "::error::Expected HTTP 400 invalid_grant for a forged token; received HTTP $status."
+            exit 1
+          fi
+          echo 'Forged subject token rejected with invalid_grant.'
+
       - name: Log in using the action from this checkout
         id: login
         uses: ./login
@@ -51,6 +109,7 @@ jobs:
       - name: Call an application API using the exported token
         shell: bash
         env:
+          TARGET: ${{ inputs.target }}
           TOKEN_LIFETIME: ${{ steps.login.outputs.duplo_token_expires_in }}
         run: |
           set -euo pipefail
@@ -78,10 +137,54 @@ jobs:
             exit 1
           }
           {
-            echo '### OIDC login integration test passed'
+            echo "### OIDC login integration test passed ($TARGET)"
             echo '- Anonymous API request: rejected'
             echo '- GitHub OIDC exchange: succeeded'
             echo '- DUPLO_TOKEN export to a separate step: succeeded'
             echo '- Authenticated GET /v3/user/settings: HTTP 200 with a JSON object'
             echo "- API token lifetime: $TOKEN_LIFETIME seconds"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check duplo-core tenant access and denied routes
+        if: inputs.target == 'duplo-core'
+        shell: bash
+        run: |
+          set -euo pipefail
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          call() {
+            curl --silent --show-error --max-time 30 \
+              --header 'Accept: application/json' \
+              --header "Authorization: Bearer $DUPLO_TOKEN" \
+              --output "$body" --write-out '%{http_code}' "$DUPLO_HOST$1"
+          }
+
+          status=$(call /admin/GetTenantsForUser)
+          if [ "$status" != 200 ] || ! jq -e 'type == "array"' "$body" >/dev/null; then
+            echo "::error::GET /admin/GetTenantsForUser returned HTTP $status; expected 200 with a JSON array."
+            exit 1
+          fi
+          tenant=$(jq -r '.[0].TenantId // empty' "$body")
+          if [ -z "$tenant" ]; then
+            echo '::error::The trust user can see no tenants; grant it one so a tenant-scoped call can be checked.'
+            exit 1
+          fi
+
+          status=$(call "/subscriptions/$tenant/GetTenantCloudPlatforms")
+          if [ "$status" != 200 ] || ! jq -e 'type == "array"' "$body" >/dev/null; then
+            echo "::error::Tenant-scoped GET GetTenantCloudPlatforms returned HTTP $status; expected 200 with a JSON array."
+            exit 1
+          fi
+
+          # Exchanged tokens must not manage trusts, users or tokens.
+          status=$(call /v3/auth/oidctrusts)
+          if [ "$status" != 403 ]; then
+            echo "::error::GET /v3/auth/oidctrusts with an exchanged token returned HTTP $status; expected 403."
+            exit 1
+          fi
+          {
+            echo '- Forged subject token: rejected with invalid_grant'
+            echo '- GET /admin/GetTenantsForUser: HTTP 200 with a JSON array'
+            echo '- Tenant-scoped GET GetTenantCloudPlatforms (ContainerManagement): HTTP 200'
+            echo '- GET /v3/auth/oidctrusts with the exchanged token: HTTP 403'
           } >> "$GITHUB_STEP_SUMMARY"
