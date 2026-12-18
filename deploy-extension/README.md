@@ -125,7 +125,9 @@ jobs:
     if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' && needs.build.outputs.extensions != ''
     runs-on: ${{ fromJSON(vars.DUPLO_RUNNER) }}
     environment: stg
-    concurrency: { group: deploy-stg, cancel-in-progress: false }
+    concurrency:
+      group: deploy-stg
+      cancel-in-progress: false
     permissions: { contents: read, id-token: write }
     steps:
       - uses: actions/checkout@v7
@@ -148,7 +150,9 @@ jobs:
         target: ${{ fromJSON(needs.build.outputs.matrix) }}
     runs-on: ${{ fromJSON(vars.DUPLO_RUNNER) }}
     environment: prd-${{ matrix.target.workspace }}
-    concurrency: { group: deploy-prd-${{ matrix.target.name }}, cancel-in-progress: false }
+    concurrency:
+      group: deploy-prd-${{ matrix.target.name }}
+      cancel-in-progress: false
     permissions: { contents: read, id-token: write, deployments: read }
     steps:
       - uses: actions/checkout@v7
