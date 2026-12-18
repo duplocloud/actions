@@ -1,0 +1,55 @@
+name: Extension targets
+description: >-
+  List the DuploCloud extensions a push changed, as a space-separated list and as a matrix carrying each extension's
+  owning team, for deploy-extension jobs gated per team.
+author: duplocloud
+branding:
+  icon: list
+  color: orange
+
+inputs:
+  base:
+    description: The commit to diff from. Defaults to the push's previous head. Empty or unknown lists every extension.
+    required: false
+    default: ${{ github.event_name == 'push' && github.event.before || '' }}
+  head:
+    description: The commit to diff to.
+    required: false
+    default: ${{ github.sha }}
+  all:
+    description: List every extension regardless of changes.
+    required: false
+    default: "false"
+  config:
+    description: >-
+      Read each extension's owning team from config/<name>.json "workspace" into the matrix, leaving out an extension
+      that names none. Empty lists every changed extension with no team.
+    required: false
+  working-directory:
+    description: The repository root holding the extensions. The checkout needs the base commit (fetch-depth 0).
+    required: false
+    default: .
+
+outputs:
+  extensions:
+    description: Space-separated directories of the changed extensions.
+    value: ${{ steps.list.outputs.extensions }}
+  matrix:
+    description: JSON array of {dir, name, workspace?} for strategy.matrix.
+    value: ${{ steps.list.outputs.matrix }}
+  any:
+    description: true when the matrix is not empty.
+    value: ${{ steps.list.outputs.any }}
+
+runs:
+  using: composite
+  steps:
+    - id: list
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head }}
+        ALL: ${{ inputs.all }}
+        CONFIG: ${{ inputs.config }}
+      run: '"$GITHUB_ACTION_PATH/../deploy-extension/scripts/targets.sh"'

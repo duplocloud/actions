@@ -1,0 +1,31 @@
+name: Test deploy-extension
+
+on:
+  pull_request:
+    paths:
+      - 'deploy-extension/**'
+      - 'extension-targets/**'
+      - '.github/workflows/test-deploy-extension.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy-extension/**'
+      - 'extension-targets/**'
+      - '.github/workflows/test-deploy-extension.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: shellcheck
+        if: runner.os == 'Linux'
+        run: shellcheck -S warning deploy-extension/scripts/*.sh deploy-extension/tests/run.sh
+      - name: Run the tests
+        run: deploy-extension/tests/run.sh

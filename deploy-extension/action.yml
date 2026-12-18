@@ -1,0 +1,88 @@
+name: Deploy extension
+description: >-
+  Hot-load a repository's built DuploCloud extensions onto one platform with a short-lived OIDC token, apply the
+  settings kept in git, confirm the load and run each extension's status checks. Optionally refuse code that never ran
+  on an earlier environment.
+author: duplocloud
+branding:
+  icon: upload-cloud
+  color: orange
+
+inputs:
+  host:
+    description: The platform base URL. Defaults to DUPLO_HOST from the job's environment.
+    required: false
+  oidc-trust:
+    description: >-
+      The platform's OIDC trust for this repository. The job needs `permissions: id-token: write`. Empty skips the
+      exchange and uses a DUPLO_TOKEN already in the job's environment.
+    required: false
+  token-route:
+    description: "Which exchange route the platform serves: auto (v3, falling back to v1 on 404), v3 or v1."
+    required: false
+    default: auto
+  extensions:
+    description: Space-separated extension directories to deploy. Empty deploys every directory with a built bundle.
+    required: false
+  config:
+    description: Which config/<name>.json to apply and check after the load. Empty applies none.
+    required: false
+  require-version-bump:
+    description: Fail when the platform already runs the bundle's version, since the old backend may keep running.
+    required: false
+    default: "true"
+  status:
+    description: "Status checks from config/<name>.json: strict (a failure fails the job), warn, or off."
+    required: false
+    default: strict
+  promoted-from:
+    description: >-
+      A GitHub environment the same files must have deployed to successfully first, such as stg. Needs a checkout with
+      `fetch-depth: 0` and `deployments: read`. Empty skips the gate.
+    required: false
+  github-token:
+    description: Token for the promotion gate's deployment lookups.
+    required: false
+    default: ${{ github.token }}
+  working-directory:
+    description: The repository root holding the extensions.
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Promotion gate
+      if: inputs.promoted-from != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PROMOTED_FROM: ${{ inputs.promoted-from }}
+        EXTENSIONS: ${{ inputs.extensions }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        if [ -z "$EXTENSIONS" ]; then
+          shopt -s nullglob; d=(); for m in extensions/*/manifest.json extension/manifest.json; do d+=("$(dirname "$m")"); done
+          EXTENSIONS="${d[*]}"
+        fi
+        EXTENSIONS="$EXTENSIONS" "$GITHUB_ACTION_PATH/scripts/promotion-gate.sh"
+
+    - name: DuploCloud token (OIDC)
+      if: inputs.oidc-trust != ''
+      shell: bash
+      env:
+        DUPLO_HOST: ${{ inputs.host || env.DUPLO_HOST }}
+        OIDC_TRUST: ${{ inputs.oidc-trust }}
+        TOKEN_ROUTE: ${{ inputs.token-route }}
+      run: '"$GITHUB_ACTION_PATH/scripts/token.sh"'
+
+    - name: Hot-load, apply settings, check status
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        DUPLO_HOST: ${{ inputs.host || env.DUPLO_HOST }}
+        EXTENSIONS: ${{ inputs.extensions }}
+        CONFIG: ${{ inputs.config }}
+        REQUIRE_VERSION_BUMP: ${{ inputs.require-version-bump }}
+        STATUS: ${{ inputs.status }}
+      run: '"$GITHUB_ACTION_PATH/scripts/deploy.sh"'
