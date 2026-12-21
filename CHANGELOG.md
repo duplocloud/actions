@@ -8,6 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Root action sets `DUPLO_CI=github` and takes an optional `waf` input exported as `DUPLO_WAF`, so duploctl sends `X-Duplo-CI`/`X-Duplo-Waf` for the DuploCloud WAF ([DUPLO-45208](https://app.clickup.com/t/8655600/DUPLO-45208))
+
 ### Changed
 
 - `release-extension`: the bundle may be named `agent.zip` (the devkit's name since its rename to agents) or `extension.zip`; the release assets carry the bundle's name, while the uploaded object keeps the `extension.zip` key the installer reads.

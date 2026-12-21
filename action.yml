@@ -50,9 +50,35 @@ inputs:
       (dahp_ tokens are helpdesk API tokens). In helpdesk mode the portal
       discovery, cloud JIT, and cloud CLI steps are skipped.
     default: auto
+  waf:
+    required: false
+    description: >-
+      Optional WAF secret, usually `secrets.DUPLO_WAF`. Exported as DUPLO_WAF so
+      duploctl sends it as the X-Duplo-Waf header on every request. Leave empty
+      to keep a DUPLO_WAF you set yourself in env.
+    default: ''
 runs:
   using: composite
   steps:
+
+  - name: Duplo CI Headers
+    shell: bash
+    env:
+      WAF: ${{ inputs.waf }}
+    run: |
+      echo "DUPLO_CI=github" >> "$GITHUB_ENV"
+      # trim surrounding whitespace, e.g. a trailing newline in the secret
+      WAF="$(printf '%s' "$WAF" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+      if [ -n "$WAF" ]; then
+        # a newline would inject extra variables into GITHUB_ENV; check
+        # before masking so no part of the value is ever echoed
+        if [[ "$WAF" == *$'\n'* ]]; then
+          echo "::error::The waf input must be a single line."
+          exit 1
+        fi
+        echo "::add-mask::$WAF"
+        echo "DUPLO_WAF=$WAF" >> "$GITHUB_ENV"
+      fi
 
   - name: Setup Python
     if: inputs.python-version != 'none'
