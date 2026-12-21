@@ -31,6 +31,7 @@ The following input variables can be configured:
 | `jit`             | Enable JIT (Just-In-Time) authentication for cloud providers.               | `false`  | `true`        |
 | `cloud-cli`       | Enable cloud CLI installation and configuration (AWS CLI, gcloud, Azure CLI). | `false`  | `true`        |
 | `mode`            | Deployment mode: `portal`, `helpdesk` (standalone AI HelpDesk), or `auto` (detect from the token — `dahp_` tokens are helpdesk API tokens). In helpdesk mode the portal discovery, cloud JIT, and cloud CLI steps are skipped. | `false`  | `auto`        |
+| `waf`             | Optional WAF secret, usually `${{ secrets.DUPLO_WAF }}`. Exported as `DUPLO_WAF` so duploctl sends it as the `X-Duplo-Waf` header. Must be a single line. | `false`  |               |
 
 
 ## Usage
@@ -76,6 +77,28 @@ steps:
     credentials: ${{ secrets.CLOUD_CREDENTIALS }}
     version: <DUPLOCTL VERSION>
 ```
+
+## WAF Header
+
+Every duploctl call made after this action identifies itself to DuploCloud. The action sets `DUPLO_CI=github`, so each request carries `X-Duplo-CI: github` and `User-Agent: duploctl/<version>`. You don't set `DUPLO_CI` yourself.
+
+If your DuploCloud portal sits behind a WAF that only allows your pipelines through, set up the WAF value with DuploCloud. Then store it as a repository or environment secret named `DUPLO_WAF`, and pass it in one of two ways:
+
+```yaml
+- name: Duplo Setup
+  uses: duplocloud/actions@main
+  with:
+    waf: ${{ secrets.DUPLO_WAF }}
+```
+
+or bind it yourself for the whole job, which works for any later step that runs duploctl:
+
+```yaml
+env:
+  DUPLO_WAF: ${{ secrets.DUPLO_WAF }}
+```
+
+duploctl sends the value as the `X-Duplo-Waf` header and never logs it. When `DUPLO_WAF` is unset or empty, no header is sent. This needs duploctl with `--ci`/`--waf` support; older versions ignore both variables.
 
 ## Authentication  
 
