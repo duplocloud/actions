@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Tests for deploy-extension and extension-targets against a fake platform (a curl stub on PATH) and a scratch git
 # repository. Usage: deploy-extension/tests/run.sh
-set -uo pipefail
 # shellcheck disable=SC2034  # rc is read inside the strings check() evals
+set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPTS="$HERE/../scripts"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/platform"; export PATH="$TMP/bin:$PATH" PLATFORM="$TMP/platform" LOG="$TMP/log"
 
 # The fake platform. State lives in $PLATFORM: sdk (host SDK version), loaded.json (the admin/extensions list),
-# settings.json, V3 (the code the v3 token route answers), STATUS_CODE (what the status path answers).
+# settings.json, V3 (the code the v3 token route answers), STATUS_CODE (what the status path answers), DOWN (one
+# "METHOD /path" per line that never connects: curl writes 000 and exits 28, as on a timeout). A load keeps the older
+# entries of that id, marked isCurrent:false and listed first, as the platform does.
 cat > "$TMP/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 out=""; fmt=""; method=GET; url=""; fail=false; data=""
@@ -21,6 +23,9 @@ while [ $# -gt 0 ]; do
 done
 echo "$method $url" >> "$LOG"
 p=/${url#https://*/}; code=200; body='{}'
+if grep -qxF "$method $p" "$PLATFORM/DOWN" 2>/dev/null; then
+  [ -n "$out" ] && : > "$out"; [ -n "$fmt" ] && printf '000'; exit 28
+fi
 case "$method $p" in
   "GET /token-request"*)                        body='{"value":"gh-oidc-jwt"}' ;;
   "POST /v3/auth/oidc/"*)                       code=$(cat "$PLATFORM/V3"); body='{"access_token":"v3-token"}'
@@ -30,7 +35,7 @@ case "$method $p" in
   "GET /v1/aiservicedesk/admin/extensions")     body=$(cat "$PLATFORM/loaded.json") ;;
   "POST /v1/aiservicedesk/admin/extensions/load-bundle")
     m=$(unzip -p "${data#@}" manifest.json)
-    jq --argjson m "$m" '[.[] | select(.extensionId != $m.id)] + [{extensionId:$m.id, version:$m.version, isCurrent:true}]' \
+    jq --argjson m "$m" 'map(if .extensionId == $m.id then .isCurrent = false else . end) + [{extensionId:$m.id, version:$m.version, isCurrent:true}]' \
       "$PLATFORM/loaded.json" > "$PLATFORM/l" && mv "$PLATFORM/l" "$PLATFORM/loaded.json" ;;
   "GET /settings")                              body=$(cat "$PLATFORM/settings.json") ;;
   "PUT /settings")                              printf '%s' "$data" > "$PLATFORM/settings.json"; echo put >> "$PLATFORM/puts" ;;
@@ -50,7 +55,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails
 reset_platform() {
   echo 1.1.13 > "$PLATFORM/sdk"; echo 200 > "$PLATFORM/V3"; echo 200 > "$PLATFORM/STATUS_CODE"
   echo '[{"extensionId":"com.example.one","version":"0.1.0","isCurrent":true}]' > "$PLATFORM/loaded.json"
-  echo '{"a":1,"clusters":[{"key":"x","v":1}]}' > "$PLATFORM/settings.json"; rm -f "$PLATFORM/puts"; : > "$LOG"
+  echo '{"a":1,"clusters":[{"key":"x","v":1}]}' > "$PLATFORM/settings.json"; rm -f "$PLATFORM/puts" "$PLATFORM/DOWN"; : > "$LOG"
 }
 
 # A repository with one extension built per SDK version (1.1.12 and 1.1.13) and one config.
@@ -89,7 +94,7 @@ reset_platform
 CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
 check "deploy: succeeds" '[ $rc = 0 ]'
 check "deploy: loads the bundle built for the host SDK" 'grep -q "sdk-1.1.13/extension.zip" "$TMP/out"'
-check "deploy: platform lists the new version" '[ "$(jq -r ".[0].version" "$PLATFORM/loaded.json")" = 0.2.0 ]'
+check "deploy: platform lists the new version" '[ "$(jq -r "map(select(.isCurrent))[0].version" "$PLATFORM/loaded.json")" = 0.2.0 ]'
 check "deploy: settings merged by key" '[ "$(jq -c . "$PLATFORM/settings.json")" = "{\"a\":1,\"clusters\":[{\"key\":\"x\",\"v\":2}],\"b\":2}" ]'
 
 CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
@@ -114,6 +119,31 @@ reset_platform
 "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
 check "deploy: empty list deploys only built extensions" '[ $rc = 0 ] && ! grep -q "extensions/two" "$TMP/out"'
 
+# --- review fixes: a request that never connects is a failure, never a success
+reset_platform; echo "GET /health" > "$PLATFORM/DOWN"
+CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
+check "deploy: unreachable status check fails strict" '[ $rc != 0 ] && grep -q "a status check failed" "$TMP/out"'
+reset_platform; echo "PUT /settings" > "$PLATFORM/DOWN"
+CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
+check "deploy: unreachable settings PUT fails" '[ $rc != 0 ] && grep -q "were not applied" "$TMP/out" && ! grep -q "applied settings from" "$TMP/out"'
+reset_platform; echo "POST /v1/aiservicedesk/admin/extensions/load-bundle" > "$PLATFORM/DOWN"
+EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
+check "deploy: unreachable load-bundle fails" '[ $rc != 0 ] && grep -q "load-bundle answered" "$TMP/out"'
+reset_platform; echo "POST /v1/aiservicedesk/oidc/ci/token" > "$PLATFORM/DOWN"; echo 404 > "$PLATFORM/V3"
+check "token: unreachable exchange fails" '! GITHUB_ENV="$TMP/env4" "$SCRIPTS/token.sh" >/dev/null 2>&1'
+
+# --- review fixes: isCurrent:false entries are history, not what runs
+reset_platform
+echo '[{"extensionId":"com.example.one","version":"0.2.0","isCurrent":false},{"extensionId":"com.example.one","version":"0.1.0","isCurrent":true}]' > "$PLATFORM/loaded.json"
+EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
+check "deploy: an older non-current entry does not block a rollback" '[ $rc = 0 ]'
+check "deploy: confirm reads the current entry, not the first" 'grep -q "v0.2.0 is live" "$TMP/out"'
+
+# --- review fixes: a config named but missing is a warning
+reset_platform
+CONFIG=stage EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
+check "deploy: missing config file warns" '[ $rc = 0 ] && grep -q "config is .stage. but extensions/one/config/stage.json does not exist" "$TMP/out"'
+
 # --- targets.sh
 echo '{"id":"com.example.two","version":"0.1.1"}' > extensions/two/manifest.json
 git add extensions/two; git commit -qm two; C2=$(git rev-parse HEAD)
@@ -122,19 +152,26 @@ check "targets: only the changed extension" 'grep -qx "extensions=extensions/two
 BASE=0000000000000000000000000000000000000000 HEAD=$C2 CONFIG=stg GITHUB_OUTPUT="$TMP/t2" "$SCRIPTS/targets.sh" > "$TMP/out" 2>&1
 check "targets: zero base lists all; matrix keeps owned ones" 'grep -q "^matrix=\[{\"dir\":\"extensions/one\",\"name\":\"one\",\"workspace\":\"storage\"}\]$" "$TMP/t2"'
 check "targets: unowned extension warned" 'grep -q "names no \"workspace\"" "$TMP/out"'
-check "targets: any=false when nothing changed" 'BASE=$C2 HEAD=$C2 GITHUB_OUTPUT=/dev/stdout "$SCRIPTS/targets.sh" | grep -qx "any=false"'
+BASE=$C2 HEAD=$C2 GITHUB_OUTPUT="$TMP/t0" "$SCRIPTS/targets.sh" >/dev/null
+check "targets: any=false when nothing changed" 'grep -qx "any=false" "$TMP/t0"'
 
 # --- promotion-gate.sh: develop ran C2; main gets a squash with the same files, then a direct edit.
 cat > "$TMP/bin/gh" <<EOF
 #!/usr/bin/env bash
 case "\$2" in
-  *"/deployments?"*) echo "7 $C2" ;;
+  *"/deployments?"*) echo "7 \${GH_DEPLOY_SHA:-$C2}" ;;
   *"/deployments/7/statuses"*) echo success ;;
 esac
 EOF
 chmod +x "$TMP/bin/gh"
 git checkout -q --orphan main; git commit -qm squash
 export GITHUB_REPOSITORY=o/r PROMOTED_FROM=stg
+git checkout -q develop
+DEPLOYED_TO=stg HEAD=$C2 GITHUB_OUTPUT="$TMP/t3" "$SCRIPTS/targets.sh" >/dev/null
+check "targets: deployed-to diffs from the last successful deployment" 'grep -qx "extensions=" "$TMP/t3"'
+GH_DEPLOY_SHA=$C1 DEPLOYED_TO=stg HEAD=$C2 GITHUB_OUTPUT="$TMP/t4" "$SCRIPTS/targets.sh" >/dev/null
+check "targets: an extension stays listed until a deploy including it succeeds" 'grep -qx "extensions=extensions/two" "$TMP/t4"'
+git checkout -q main
 check "gate: identical files pass after a squash" 'EXTENSIONS="extensions/one extensions/two" "$SCRIPTS/promotion-gate.sh" >/dev/null'
 echo change >> extensions/two/manifest.json; git commit -qam direct
 check "gate: files that never ran on stg are refused" '! EXTENSIONS="extensions/two" "$SCRIPTS/promotion-gate.sh" >/dev/null 2>&1'

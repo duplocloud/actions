@@ -96,6 +96,9 @@ permissions:
 jobs:
   build:
     runs-on: ${{ fromJSON(vars.DUPLO_RUNNER) }}
+    permissions:
+      contents: read
+      deployments: read
     env:
       DUPLO_SDK_VERSIONS: ${{ vars.DUPLO_SDK_VERSIONS }}
     outputs:
@@ -109,6 +112,7 @@ jobs:
         uses: duplocloud/actions/extension-targets@v1
         with:
           all: ${{ inputs.all || false }}
+          deployed-to: stg
       - id: prd
         uses: duplocloud/actions/extension-targets@v1
         with:
@@ -169,6 +173,13 @@ jobs:
           promoted-from: stg
           require-version-bump: ${{ !inputs.force }}
 ```
+
+The stg list diffs from the last commit that deployed to stg successfully (`deployed-to: stg`), so an extension whose
+stg deploy failed, or whose run was replaced in the queue, stays listed until a run that includes it succeeds. A prd
+job that fails or is rejected is retried by re-running that job; a manual run with `all` lists every extension.
+
+A `config` whose `config/<name>.json` an extension lacks is a warning, not an error: that extension loads with no
+settings applied and no status checks run.
 
 ## Rolling back
 

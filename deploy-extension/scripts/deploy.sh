@@ -29,6 +29,8 @@ case "$status_mode" in strict|warn|off) ;; *) echo "::error::status must be stri
 
 auth=(-H "Authorization: Bearer $token")
 api() { curl -fsS -m 60 "${auth[@]}" "$@"; }
+# is2xx <code>: only an answered 2xx is a success. curl writes 000 when nothing connected or the request timed out.
+is2xx() { [[ "${1:-}" == 2?? ]]; }
 
 shopt -s nullglob
 read -r -a dirs <<<"${EXTENSIONS:-}"
@@ -70,13 +72,13 @@ apply_settings() {
   endpoint=$(jq -r '.endpoint // empty' "$f")
   [ -n "$endpoint" ] || return 0
   cur=$(api "$host$endpoint" | jq '.data // .') || return 1
-  new=$(jq -n --argjson cur "$cur" --argjson want "$(jq '.settings // {}' "$f")" "$MERGE")
+  new=$(jq -n --argjson cur "$cur" --argjson want "$(jq '.settings // {}' "$f")" "$MERGE") || return 1
   strip='del(.updatedAt, .updatedBy, .id)'
   if [ "$(jq -S "$strip" <<<"$cur")" = "$(jq -S "$strip" <<<"$new")" ]; then echo "$d: settings already match $f"; return 0; fi
   resp=$(mktemp)
   code=$(curl -sS -m 60 -o "$resp" -w '%{http_code}' -X PUT "${auth[@]}" -H "Content-Type: application/json" \
-    -d "$new" "$host$endpoint" || echo 000)
-  if [ "$code" -lt 300 ]; then echo "$d: applied settings from $f"; rm -f "$resp"; return 0; fi
+    -d "$new" "$host$endpoint") || true
+  if is2xx "$code"; then echo "$d: applied settings from $f"; rm -f "$resp"; return 0; fi
   echo "$d: the platform refused the settings in $f (HTTP $code): $(jq -r '.message // .' "$resp" 2>/dev/null | head -c 300)" >&2
   rm -f "$resp"; return 1
 }
@@ -93,8 +95,8 @@ run_status() {
     resp=$(mktemp)
     args=(-sS -m 180 -o "$resp" -w '%{http_code}' -X "$method" "${auth[@]}")
     [ -n "$body" ] && args+=(-H "Content-Type: application/json" -d "$body")
-    code=$(curl "${args[@]}" "$host$path" || echo 000)
-    if [ "$code" -lt 300 ]; then jq "(.data // .) | $filter" "$resp" || { echo "$d $name: the summary filter failed" >&2; rc=1; }
+    code=$(curl "${args[@]}" "$host$path") || true
+    if is2xx "$code"; then jq "(.data // .) | $filter" "$resp" || { echo "$d $name: the summary filter failed" >&2; rc=1; }
     else echo "$d $name answered HTTP $code: $(jq -r '.message // .' "$resp" 2>/dev/null | head -c 300)" >&2; rc=1; fi
     rm -f "$resp"
     echo "::endgroup::"
@@ -116,7 +118,7 @@ for d in "${dirs[@]}"; do
 
   # The platform only best-effort-unloads the previous backend, so reloading the version it already runs can keep the
   # old code. A changed extension has to carry a new version.
-  cur_ver=$(jq -r --arg id "$id" '[.[] | select(.extensionId == $id and (.isCurrent // true))][0].version // empty' <<<"$loaded")
+  cur_ver=$(jq -r --arg id "$id" '[.[] | select(.extensionId == $id and (.isCurrent != false))][0].version // empty' <<<"$loaded")
   if [ "$cur_ver" = "$ver" ]; then
     if [ "$bump" = true ]; then
       echo "::error::$id v$ver is already loaded on $host. Bump manifest.version in $d/manifest.json, or rerun with force to reload the same version."
@@ -127,9 +129,9 @@ for d in "${dirs[@]}"; do
 
   resp=$(mktemp)
   code=$(curl -sS -m 300 -o "$resp" -w '%{http_code}' -X POST "${auth[@]}" -H "Content-Type: application/zip" \
-    --data-binary @"$z" "$host/v1/aiservicedesk/admin/extensions/load-bundle" || echo 000)
-  if [ "$code" -ge 300 ]; then
-    echo "::error::$d: load-bundle answered HTTP $code: $(head -c 300 "$resp")"
+    --data-binary @"$z" "$host/v1/aiservicedesk/admin/extensions/load-bundle") || true
+  if ! is2xx "$code"; then
+    echo "::error::$d: load-bundle answered HTTP ${code:-none}: $(head -c 300 "$resp")"
     [ "$code" = 413 ] && echo "::error::413 means the proxy in front of $host refuses a body this large; raise its request size limit."
     rm -f "$resp"; failed+=("$d"); continue
   fi
@@ -137,13 +139,16 @@ for d in "${dirs[@]}"; do
 
   # The load answered; confirm the platform now lists this version as current.
   now=$(api "$host/v1/aiservicedesk/admin/extensions" \
-    | jq -r --arg id "$id" '[(.data? // .)[]? | select(.extensionId == $id and (.isCurrent // true))][0].version // empty' || true)
+    | jq -r --arg id "$id" '[(.data? // .)[]? | select(.extensionId == $id and (.isCurrent != false))][0].version // empty' || true)
   if [ "$now" != "$ver" ]; then
     echo "::error::$d: loaded, but $host lists $id at '${now:-nothing}', not v$ver."; failed+=("$d"); continue
   fi
   echo "$d: $id v$ver is live on $host."
 
   f="$d/config/$config.json"
+  if [ -n "$config" ] && [ ! -f "$f" ]; then
+    echo "::warning::$d: config is '$config' but $f does not exist, so no settings were applied and no status checks ran."
+  fi
   if [ -n "$config" ] && [ -f "$f" ]; then
     ok=false
     for ((i = 1; i <= retries; i++)); do

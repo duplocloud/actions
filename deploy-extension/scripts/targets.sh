@@ -13,6 +13,24 @@
 set -euo pipefail
 
 base="${BASE:-}"; head="${HEAD:-HEAD}"; config="${CONFIG:-}"; all="${ALL:-false}"
+# DEPLOYED_TO=<environment>: diff from the newest commit GitHub recorded as successfully deployed there instead of the
+# push's previous head, so an extension whose deploy failed, or whose run was replaced in the queue, stays listed until
+# a run that included it succeeds. Needs GH_TOKEN with deployments: read and GITHUB_REPOSITORY.
+if [ -n "${DEPLOYED_TO:-}" ] && [ "$all" != true ]; then
+  base=""
+  ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=$DEPLOYED_TO&per_page=100" --jq '.[] | "\(.id) \(.sha)"')
+  while read -r id sha; do
+    [ -n "$id" ] || continue
+    state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // empty')
+    if [ "$state" = success ]; then base=$sha; break; fi
+  done <<<"$ids"
+  if [ -n "$base" ]; then
+    git cat-file -e "$base^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$base" 2>/dev/null || true
+    echo "Diffing from ${base:0:12}, the last successful deployment to $DEPLOYED_TO."
+  else
+    echo "No successful deployment to $DEPLOYED_TO is recorded."
+  fi
+fi
 if [ "$all" != true ]; then
   if [ -z "$base" ] || [ -z "${base//0/}" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     echo "No usable base commit ('$base'); listing every extension."; all=true

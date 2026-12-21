@@ -27,7 +27,7 @@ body=$(jq -n --arg t "$id_token" \
 
 resp=$(mktemp); trap 'rm -f "$resp"' EXIT
 exchange() { # exchange <path> → prints the HTTP code, leaves the body in $resp
-  curl -sS -m 60 -o "$resp" -w '%{http_code}' -X POST "$host$1" -H "Content-Type: application/json" -d "$body" || echo 000
+  curl -sS -m 60 -o "$resp" -w '%{http_code}' -X POST "$host$1" -H "Content-Type: application/json" -d "$body" || true
 }
 
 case "$route" in
@@ -45,7 +45,7 @@ for p in "${paths[@]}"; do
 done
 
 token=$(jq -r '.access_token // empty' "$resp" 2>/dev/null || true)
-if [ "$code" -ge 300 ] || [ -z "$token" ]; then
+if [[ "$code" != 2?? ]] || [ -z "$token" ]; then
   echo "::error::The OIDC trust $trust on $host returned no token (HTTP $code): $(jq -r '.error_description // .error // .message // .' "$resp" 2>/dev/null | head -c 300)"
   exit 1
 fi

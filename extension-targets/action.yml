@@ -20,6 +20,16 @@ inputs:
     description: List every extension regardless of changes.
     required: false
     default: "false"
+  deployed-to:
+    description: >-
+      Diff from the last commit GitHub recorded as successfully deployed to this environment (such as stg) instead of
+      base, so an extension whose deploy failed stays listed until it lands. Needs `deployments: read`. Nothing
+      recorded yet lists every extension.
+    required: false
+  github-token:
+    description: Token for the deployment lookup that deployed-to makes.
+    required: false
+    default: ${{ github.token }}
   config:
     description: >-
       Read each extension's owning team from config/<name>.json "workspace" into the matrix, leaving out an extension
@@ -52,4 +62,6 @@ runs:
         HEAD: ${{ inputs.head }}
         ALL: ${{ inputs.all }}
         CONFIG: ${{ inputs.config }}
+        DEPLOYED_TO: ${{ inputs.deployed-to }}
+        GH_TOKEN: ${{ inputs.github-token }}
       run: '"$GITHUB_ACTION_PATH/../deploy-extension/scripts/targets.sh"'
