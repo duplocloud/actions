@@ -18,8 +18,9 @@ Hot-loads a repository's built DuploCloud extensions onto one platform, with no 
 The companion action [`extension-targets`](../extension-targets/action.yml) lists the extensions a push changed, as a
 space-separated list and as a matrix carrying each one's owning team.
 
-Both are plain bash with `curl`, `jq`, `unzip` and `git`, so a platform behind a private CA works on any runner whose
-system trust store (or `CURL_CA_BUNDLE`) holds that CA.
+Both are plain bash with `curl`, `jq`, `unzip` and `git`, and call the GitHub API with `curl` rather than the `gh`
+CLI, which self-hosted runner images often lack. A platform behind a private CA works on any runner whose system trust
+store (or `CURL_CA_BUNDLE`) holds that CA.
 
 ## Inputs
 

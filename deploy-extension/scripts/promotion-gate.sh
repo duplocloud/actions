@@ -7,17 +7,19 @@
 # Env: PROMOTED_FROM, EXTENSIONS (space-separated dirs), GH_TOKEN (needs deployments: read), GITHUB_REPOSITORY,
 #      GATE_LOOKBACK (deployments to inspect, default 100). Needs a checkout whose remote can fetch those commits.
 set -euo pipefail
+# shellcheck source=github-api.sh
+. "$(dirname "${BASH_SOURCE[0]}")/github-api.sh"
 
 from="${PROMOTED_FROM:?}"; lookback="${GATE_LOOKBACK:-100}"
 read -r -a dirs <<<"${EXTENSIONS:-}"
 [ ${#dirs[@]} -gt 0 ] || { echo "No extensions to check."; exit 0; }
 
 # The successful deployments to the earlier environment, newest first, one sha per line.
-deps=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=$from&per_page=$lookback" --jq '.[] | "\(.id) \(.sha)"')
+deps=$(gh_api "repos/$GITHUB_REPOSITORY/deployments?environment=$from&per_page=$lookback" | jq -r '.[] | "\(.id) \(.sha)"')
 shas=""
 while read -r id sha; do
   [ -n "$id" ] || continue
-  state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // empty')
+  state=$(gh_api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" | jq -r '.[0].state // empty')
   [ "$state" = success ] && shas="$shas$sha"$'\n'
 done <<<"$deps"
 shas=$(printf '%s' "$shas" | awk 'NF && !seen[$0]++')

@@ -40,6 +40,8 @@ case "$method $p" in
   "GET /settings")                              body=$(cat "$PLATFORM/settings.json") ;;
   "PUT /settings")                              printf '%s' "$data" > "$PLATFORM/settings.json"; echo put >> "$PLATFORM/puts" ;;
   "GET /health")                                code=$(cat "$PLATFORM/STATUS_CODE"); body='{"ok":true}' ;;
+  "GET /repos/o/r/deployments?"*)               body="[{\"id\":7,\"sha\":\"$DEPLOY_SHA\"}]" ;;
+  "GET /repos/o/r/deployments/7/statuses"*)     body='[{"state":"success"}]' ;;
   *)                                            code=404 ;;
 esac
 if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
@@ -156,25 +158,25 @@ BASE=$C2 HEAD=$C2 GITHUB_OUTPUT="$TMP/t0" "$SCRIPTS/targets.sh" >/dev/null
 check "targets: any=false when nothing changed" 'grep -qx "any=false" "$TMP/t0"'
 
 # --- promotion-gate.sh: develop ran C2; main gets a squash with the same files, then a direct edit.
-cat > "$TMP/bin/gh" <<EOF
-#!/usr/bin/env bash
-case "\$2" in
-  *"/deployments?"*) echo "7 \${GH_DEPLOY_SHA:-$C2}" ;;
-  *"/deployments/7/statuses"*) echo success ;;
-esac
-EOF
-chmod +x "$TMP/bin/gh"
+# The Deployments API is served by the curl stub (no gh CLI on PATH, as on many self-hosted runners): one
+# successful deployment, id 7, at $DEPLOY_SHA.
+export GITHUB_API_URL=https://api.gh.test GH_TOKEN=gh-token DEPLOY_SHA=$C2
+printf '#!/bin/sh\necho "$@" >> "%s"\nexit 127\n' "$TMP/gh-called" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"   # must never run
 git checkout -q --orphan main; git commit -qm squash
 export GITHUB_REPOSITORY=o/r PROMOTED_FROM=stg
 git checkout -q develop
 DEPLOYED_TO=stg HEAD=$C2 GITHUB_OUTPUT="$TMP/t3" "$SCRIPTS/targets.sh" >/dev/null
 check "targets: deployed-to diffs from the last successful deployment" 'grep -qx "extensions=" "$TMP/t3"'
-GH_DEPLOY_SHA=$C1 DEPLOYED_TO=stg HEAD=$C2 GITHUB_OUTPUT="$TMP/t4" "$SCRIPTS/targets.sh" >/dev/null
+DEPLOY_SHA=$C1 DEPLOYED_TO=stg HEAD=$C2 GITHUB_OUTPUT="$TMP/t4" "$SCRIPTS/targets.sh" >/dev/null
 check "targets: an extension stays listed until a deploy including it succeeds" 'grep -qx "extensions=extensions/two" "$TMP/t4"'
+check "targets: deployed-to calls the API with curl, never the gh CLI" '[ ! -e "$TMP/gh-called" ] && grep -q "GET https://api.gh.test/repos/o/r/deployments?environment=stg" "$LOG"'
+GH_TOKEN="" DEPLOYED_TO=stg HEAD=$C2 GITHUB_OUTPUT="$TMP/t5" "$SCRIPTS/targets.sh" > "$TMP/out" 2>&1; rc=$?
+check "targets: deployed-to without GH_TOKEN fails with a clear message" '[ "$rc" != 0 ] && grep -q "GH_TOKEN is not set" "$TMP/out"'
 git checkout -q main
 check "gate: identical files pass after a squash" 'EXTENSIONS="extensions/one extensions/two" "$SCRIPTS/promotion-gate.sh" >/dev/null'
 echo change >> extensions/two/manifest.json; git commit -qam direct
 check "gate: files that never ran on stg are refused" '! EXTENSIONS="extensions/two" "$SCRIPTS/promotion-gate.sh" >/dev/null 2>&1'
 
+check "gate: never calls the gh CLI" '[ ! -e "$TMP/gh-called" ]'
 echo; [ "$fails" = 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

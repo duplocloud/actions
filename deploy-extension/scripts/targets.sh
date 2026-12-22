@@ -11,6 +11,8 @@
 #   matrix      JSON array for strategy.matrix           [{"dir":"extensions/fb-s3","name":"fb-s3","workspace":"storage"}]
 #   any         true when at least one extension is listed
 set -euo pipefail
+# shellcheck source=github-api.sh
+. "$(dirname "${BASH_SOURCE[0]}")/github-api.sh"
 
 base="${BASE:-}"; head="${HEAD:-HEAD}"; config="${CONFIG:-}"; all="${ALL:-false}"
 # DEPLOYED_TO=<environment>: diff from the newest commit GitHub recorded as successfully deployed there instead of the
@@ -18,10 +20,10 @@ base="${BASE:-}"; head="${HEAD:-HEAD}"; config="${CONFIG:-}"; all="${ALL:-false}
 # a run that included it succeeds. Needs GH_TOKEN with deployments: read and GITHUB_REPOSITORY.
 if [ -n "${DEPLOYED_TO:-}" ] && [ "$all" != true ]; then
   base=""
-  ids=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=$DEPLOYED_TO&per_page=100" --jq '.[] | "\(.id) \(.sha)"')
+  ids=$(gh_api "repos/$GITHUB_REPOSITORY/deployments?environment=$DEPLOYED_TO&per_page=100" | jq -r '.[] | "\(.id) \(.sha)"')
   while read -r id sha; do
     [ -n "$id" ] || continue
-    state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // empty')
+    state=$(gh_api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" | jq -r '.[0].state // empty')
     if [ "$state" = success ]; then base=$sha; break; fi
   done <<<"$ids"
   if [ -n "$base" ]; then
