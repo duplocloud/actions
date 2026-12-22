@@ -24,6 +24,12 @@ inputs:
   extensions:
     description: Space-separated extension directories to deploy. Empty deploys every directory with a built bundle.
     required: false
+  config-only:
+    description: >-
+      Space-separated extension directories whose changes are all under config/ (extension-targets' config-only output).
+      If the platform already runs their version, the load is skipped and only settings and status checks run, instead
+      of failing the version-bump check.
+    required: false
   config:
     description: Which config/<name>.json to apply and check after the load. Empty applies none.
     required: false
@@ -82,6 +88,7 @@ runs:
       env:
         DUPLO_HOST: ${{ inputs.host || env.DUPLO_HOST }}
         EXTENSIONS: ${{ inputs.extensions }}
+        CONFIG_ONLY: ${{ inputs.config-only }}
         CONFIG: ${{ inputs.config }}
         REQUIRE_VERSION_BUMP: ${{ inputs.require-version-bump }}
         STATUS: ${{ inputs.status }}

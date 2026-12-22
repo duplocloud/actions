@@ -105,6 +105,14 @@ check "deploy: same version does not POST" '! grep -q "load-bundle" <(tail -n 3 
 REQUIRE_VERSION_BUMP=false CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
 check "deploy: force reloads the same version" '[ $rc = 0 ]'
 check "deploy: unchanged settings are not PUT again" '[ "$(wc -l < "$PLATFORM/puts")" -eq 1 ]'
+# Only config/ changed and v0.2.0 is already live: settings and checks run, nothing is reloaded, nothing fails.
+: > "$LOG"; echo '{"a":1}' > "$PLATFORM/settings.json"
+CONFIG_ONLY="extensions/one" CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
+check "deploy: config-only change to a live version skips the load" '[ $rc = 0 ] && grep -q "only config/ changed" "$TMP/out" && ! grep -q load-bundle "$LOG"'
+check "deploy: config-only change still applies settings" '[ "$(jq -r .b "$PLATFORM/settings.json")" = 2 ]'
+reset_platform
+CONFIG_ONLY="extensions/one" CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
+check "deploy: config-only still loads a version the host does not run" '[ $rc = 0 ] && grep -q "load-bundle" "$LOG" && grep -q "v0.2.0 is live" "$TMP/out"'
 
 reset_platform; echo 500 > "$PLATFORM/STATUS_CODE"
 CONFIG=stg EXTENSIONS=extensions/one "$SCRIPTS/deploy.sh" > "$TMP/out" 2>&1; rc=$?
@@ -156,6 +164,11 @@ check "targets: zero base lists all; matrix keeps owned ones" 'grep -q "^matrix=
 check "targets: unowned extension warned" 'grep -q "names no \"workspace\"" "$TMP/out"'
 BASE=$C2 HEAD=$C2 GITHUB_OUTPUT="$TMP/t0" "$SCRIPTS/targets.sh" >/dev/null
 check "targets: any=false when nothing changed" 'grep -qx "any=false" "$TMP/t0"'
+git checkout -q -b cfg; echo '{"workspace":"storage","b":3}' > extensions/one/config/stg.json; git commit -qam cfg
+BASE=$C2 HEAD=HEAD GITHUB_OUTPUT="$TMP/t6" "$SCRIPTS/targets.sh" >/dev/null
+check "targets: a config/-only change is listed and marked config-only" 'grep -qx "extensions=extensions/one" "$TMP/t6" && grep -qx "config-only=extensions/one" "$TMP/t6"'
+check "targets: a code change is not config-only" 'grep -qx "config-only=" "$TMP/t1"'
+git checkout -q develop
 
 # --- promotion-gate.sh: develop ran C2; main gets a squash with the same files, then a direct edit.
 # The Deployments API is served by the curl stub (no gh CLI on PATH, as on many self-hosted runners): one

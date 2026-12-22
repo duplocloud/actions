@@ -44,6 +44,9 @@ outputs:
   extensions:
     description: Space-separated directories of the changed extensions.
     value: ${{ steps.list.outputs.extensions }}
+  config-only:
+    description: The listed extensions whose changes are all under config/ (pass to deploy-extension's config-only).
+    value: ${{ steps.list.outputs.config-only }}
   matrix:
     description: JSON array of {dir, name, workspace?} for strategy.matrix.
     value: ${{ steps.list.outputs.matrix }}

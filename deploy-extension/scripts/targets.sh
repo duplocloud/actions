@@ -40,11 +40,13 @@ if [ "$all" != true ]; then
 fi
 
 shopt -s nullglob
-dirs=(); matrix="[]"
+dirs=(); config_only=(); matrix="[]"
 for m in extensions/*/manifest.json extension/manifest.json; do
   dir=$(dirname "$m"); name=$(basename "$dir")
   if [ "$all" != true ] && git diff --quiet "$base" "$head" -- "$dir"; then continue; fi
   dirs+=("$dir")
+  # Only settings or status checks changed: the deploy can skip reloading a version the platform already runs.
+  if [ "$all" != true ] && git diff --quiet "$base" "$head" -- "$dir" ":(exclude)$dir/config"; then config_only+=("$dir"); fi
   [ -n "$config" ] || { matrix=$(jq -c --arg d "$dir" --arg n "$name" '. + [{dir:$d, name:$n}]' <<<"$matrix"); continue; }
   ws=$(jq -r '.workspace // empty' "$dir/config/$config.json" 2>/dev/null || true)
   if [ -z "$ws" ]; then
@@ -61,7 +63,9 @@ any=false; [ "$(jq length <<<"$matrix")" -gt 0 ] && any=true
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 {
   echo "extensions=${dirs[*]-}"
+  echo "config-only=${config_only[*]-}"
   echo "matrix=$matrix"
   echo "any=$any"
 } >> "$out"
 echo "Changed extensions: ${dirs[*]-}"
+[ ${#config_only[@]} -eq 0 ] || echo "Of those, only config/ changed in: ${config_only[*]}"

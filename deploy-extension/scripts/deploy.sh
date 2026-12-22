@@ -14,6 +14,7 @@
 #     "workspace": "<team>" }                                           owner, read by extension-targets
 #
 # Env: DUPLO_HOST, DUPLO_TOKEN, EXTENSIONS (space-separated dirs; empty = every dir with a built bundle), CONFIG,
+#      CONFIG_ONLY (dirs whose changes are all under config/: a version the host already runs is not reloaded),
 #      REQUIRE_VERSION_BUMP (true|false), STATUS (strict|warn|off), SETTINGS_RETRIES.
 set -euo pipefail
 
@@ -119,7 +120,11 @@ for d in "${dirs[@]}"; do
   # The platform only best-effort-unloads the previous backend, so reloading the version it already runs can keep the
   # old code. A changed extension has to carry a new version.
   cur_ver=$(jq -r --arg id "$id" '[.[] | select(.extensionId == $id and (.isCurrent != false))][0].version // empty' <<<"$loaded")
-  if [ "$cur_ver" = "$ver" ]; then
+  skip_load=false
+  if [ "$cur_ver" = "$ver" ] && [[ " ${CONFIG_ONLY:-} " == *" $d "* ]]; then
+    echo "$d: only config/ changed and $id v$ver is already live on $host; not reloading it."
+    skip_load=true
+  elif [ "$cur_ver" = "$ver" ]; then
     if [ "$bump" = true ]; then
       echo "::error::$id v$ver is already loaded on $host. Bump manifest.version in $d/manifest.json, or rerun with force to reload the same version."
       failed+=("$d"); continue
@@ -127,23 +132,25 @@ for d in "${dirs[@]}"; do
     echo "::warning::$id v$ver is already loaded; reloading the same version (force). The old backend may keep running."
   fi
 
-  resp=$(mktemp)
-  code=$(curl -sS -m 300 -o "$resp" -w '%{http_code}' -X POST "${auth[@]}" -H "Content-Type: application/zip" \
-    --data-binary @"$z" "$host/v1/aiservicedesk/admin/extensions/load-bundle") || true
-  if ! is2xx "$code"; then
-    echo "::error::$d: load-bundle answered HTTP ${code:-none}: $(head -c 300 "$resp")"
-    [ "$code" = 413 ] && echo "::error::413 means the proxy in front of $host refuses a body this large; raise its request size limit."
-    rm -f "$resp"; failed+=("$d"); continue
-  fi
-  rm -f "$resp"
+  if [ "$skip_load" != true ]; then
+    resp=$(mktemp)
+    code=$(curl -sS -m 300 -o "$resp" -w '%{http_code}' -X POST "${auth[@]}" -H "Content-Type: application/zip" \
+      --data-binary @"$z" "$host/v1/aiservicedesk/admin/extensions/load-bundle") || true
+    if ! is2xx "$code"; then
+      echo "::error::$d: load-bundle answered HTTP ${code:-none}: $(head -c 300 "$resp")"
+      [ "$code" = 413 ] && echo "::error::413 means the proxy in front of $host refuses a body this large; raise its request size limit."
+      rm -f "$resp"; failed+=("$d"); continue
+    fi
+    rm -f "$resp"
 
-  # The load answered; confirm the platform now lists this version as current.
-  now=$(api "$host/v1/aiservicedesk/admin/extensions" \
-    | jq -r --arg id "$id" '[(.data? // .)[]? | select(.extensionId == $id and (.isCurrent != false))][0].version // empty' || true)
-  if [ "$now" != "$ver" ]; then
-    echo "::error::$d: loaded, but $host lists $id at '${now:-nothing}', not v$ver."; failed+=("$d"); continue
+    # The load answered; confirm the platform now lists this version as current.
+    now=$(api "$host/v1/aiservicedesk/admin/extensions" \
+      | jq -r --arg id "$id" '[(.data? // .)[]? | select(.extensionId == $id and (.isCurrent != false))][0].version // empty' || true)
+    if [ "$now" != "$ver" ]; then
+      echo "::error::$d: loaded, but $host lists $id at '${now:-nothing}', not v$ver."; failed+=("$d"); continue
+    fi
+    echo "$d: $id v$ver is live on $host."
   fi
-  echo "$d: $id v$ver is live on $host."
 
   f="$d/config/$config.json"
   if [ -n "$config" ] && [ ! -f "$f" ]; then
@@ -161,7 +168,8 @@ for d in "${dirs[@]}"; do
       echo "::warning::$d: a status check failed."
     fi
   fi
-  echo "- \`$id\` v$ver → $host" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  note=""; [ "$skip_load" = true ] && note=" (already live; settings and checks only)"
+  echo "- \`$id\` v$ver → $host$note" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 done
 
 if [ ${#failed[@]} -gt 0 ]; then echo "::error::Not deployed cleanly: ${failed[*]}"; exit 1; fi

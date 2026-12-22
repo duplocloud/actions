@@ -30,6 +30,7 @@ store (or `CURL_CA_BUNDLE`) holds that CA.
 | `oidc-trust` | | The platform's OIDC trust for this repository. The job needs `id-token: write`. Empty uses a `DUPLO_TOKEN` already in the job's env. |
 | `token-route` | `auto` | `auto` tries `/v3/auth/oidc/<trust>/token` and falls back to `/v1/aiservicedesk/oidc/<trust>/token` on 404; `v3` or `v1` forces one. |
 | `extensions` | | Space-separated extension dirs. Empty deploys every dir with a built bundle. |
+| `config-only` | | Extension dirs whose changes are all under `config/` (`extension-targets`' `config-only` output). If the platform already runs their version, the load is skipped and only settings and status checks run. |
 | `config` | | Which `config/<name>.json` to apply and check after the load. |
 | `require-version-bump` | `true` | Fail when the platform already runs the bundle's version. Set `false` to force a reload. |
 | `status` | `strict` | `strict`, `warn` or `off`. |
@@ -104,6 +105,7 @@ jobs:
       DUPLO_SDK_VERSIONS: ${{ vars.DUPLO_SDK_VERSIONS }}
     outputs:
       extensions: ${{ steps.targets.outputs.extensions }}
+      config-only: ${{ steps.targets.outputs.config-only }}
       matrix: ${{ steps.prd.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -143,6 +145,7 @@ jobs:
           host: ${{ vars.DUPLO_HOST }}
           oidc-trust: ${{ vars.DUPLO_OIDC_TRUST }}
           extensions: ${{ needs.build.outputs.extensions }}
+          config-only: ${{ needs.build.outputs.config-only }}
           config: stg
           require-version-bump: ${{ !inputs.force }}
 
