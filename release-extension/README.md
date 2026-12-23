@@ -152,6 +152,9 @@ signing-key screens in `docs/platform_owner/agent-publishers.md`, both in the co
   and the console record keep the `extension.zip` key, which the installer reads.
 - When no agent in the console has the extension's manifest id, the job fails and asks for the agent to be created
   first. On the staff routes a 403 means the console key's role is missing `view_agents`.
+- A release that lands mutable does not fail. The run warns, naming the tag, since an asset replaced at a mutable tag
+  no longer matches the sha256 the console registered from it. A repository admin turns on immutable releases under
+  Settings, General, Releases. Releases published before that stay mutable.
 
 ## Re-runs
 
