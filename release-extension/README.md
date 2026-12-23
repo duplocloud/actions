@@ -153,6 +153,10 @@ signing-key screens in `docs/platform_owner/agent-publishers.md`, both in the co
 - When no agent in the console has the extension's manifest id, the job fails and asks for the agent to be created
   first. On the staff routes a 403 means the console key's role is missing `view_agents`.
 
+- A release that lands mutable does not fail. The run warns, naming the tag, since an asset replaced at a mutable tag
+  no longer matches the sha256 the console registered from it. A repository admin turns on immutable releases under
+  Settings, General, Releases. Releases published before that stay mutable.
+
 ## Re-runs
 
 Every write is create-only, so a re-run of a finished release changes nothing. A run that stopped after registering an
