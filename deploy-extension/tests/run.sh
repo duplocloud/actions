@@ -162,6 +162,7 @@ check "targets: only the changed extension" 'grep -qx "extensions=extensions/two
 BASE=0000000000000000000000000000000000000000 HEAD=$C2 CONFIG=stg GITHUB_OUTPUT="$TMP/t2" "$SCRIPTS/targets.sh" > "$TMP/out" 2>&1
 check "targets: zero base lists all; matrix keeps owned ones" 'grep -q "^matrix=\[{\"dir\":\"extensions/one\",\"name\":\"one\",\"workspace\":\"storage\"}\]$" "$TMP/t2"'
 check "targets: unowned extension warned" 'grep -q "names no \"workspace\"" "$TMP/out"'
+check "targets: all mode skips a missing single-extension dir" '! grep -q "extension/config" "$TMP/out" && ! grep -Eq "^extensions=.*(^| )extension( |$)" "$TMP/t2"'
 BASE=$C2 HEAD=$C2 GITHUB_OUTPUT="$TMP/t0" "$SCRIPTS/targets.sh" >/dev/null
 check "targets: any=false when nothing changed" 'grep -qx "any=false" "$TMP/t0"'
 git checkout -q -b cfg; echo '{"workspace":"storage","b":3}' > extensions/one/config/stg.json; git commit -qam cfg

@@ -42,6 +42,7 @@ fi
 shopt -s nullglob
 dirs=(); config_only=(); matrix="[]"
 for m in extensions/*/manifest.json extension/manifest.json; do
+  [ -f "$m" ] || continue   # nullglob drops an unmatched pattern, not the literal extension/manifest.json
   dir=$(dirname "$m"); name=$(basename "$dir")
   if [ "$all" != true ] && git diff --quiet "$base" "$head" -- "$dir"; then continue; fi
   dirs+=("$dir")
