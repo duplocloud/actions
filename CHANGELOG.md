@@ -10,6 +10,7 @@ and this project adheres to
 
 ### Changed
 
+- `release-extension`: in a DuploCloud organization, each manifest id releases from one repository. A build whose id is bound to another repository, or to none, fails before anything is signed, tagged or registered. A release now needs AWS credentials for the publisher role, except a `channel` release to a non-prod console. Nothing changes for a repository outside DuploCloud's organizations.
 - `release-extension`: the bundle may be named `agent.zip` (the devkit's name since its rename to agents) or `extension.zip`; the release assets carry the bundle's name, while the uploaded object keeps the `extension.zip` key the installer reads.
 
 ### Fixed

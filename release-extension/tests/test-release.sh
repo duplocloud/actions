@@ -244,6 +244,33 @@ rc="$(run_release)"
   && ok || bad "rc=$rc $(cat "$WORK/out")"
 unset INPUT_CHANNEL
 
+t "a DuploCloud channel release to the prod console with no AWS credentials fails before the build"
+for url in "" https://console.duplocloud.com/ https://Console.DuploCloud.com:443 https://console.prod-secure.duplocloud.net; do
+  duplo_env; unset AWS_ACCESS_KEY_ID; export INPUT_CHANNEL=rc INPUT_CONSOLE_URL="$url"
+  rc="$(run_release)"
+  [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && nothing_written && grep -q 'needs AWS credentials' "$WORK/out" || break
+  url=done
+done
+[ "$url" = done ] && ok || bad "url=$url rc=$rc $(cat "$WORK/out")"
+unset INPUT_CHANNEL
+
+t "bundles for two SDK versions that carry different ids fail before anything is written"
+duplo_env; export INPUT_SDK_VERSIONS="$(printf '1.0.6\n1.0.7')" BUILD_SDKS="1.0.6 1.0.7"
+sed -i.bak 's/id:"io.acme.tool"/id:(if $s == "1.0.7" then "io.acme.other" else "io.acme.tool" end)/' fakebuild.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && nothing_written && grep -q 'io.acme.other.*io.acme.tool' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "one unbound id among two extensions stops both"
+duplo_env; mkdir -p extensions/second
+jq '.id = "io.acme.two"' extensions/hello/manifest.json > extensions/second/manifest.json
+git add extensions; git commit -qm second; export GITHUB_SHA="$(git rev-parse HEAD)"
+sed -e 's#^dir=extensions/hello#dir=extensions/second#' -e 's/io.acme.tool/io.acme.two/' fakebuild.sh > second.sh; chmod +x second.sh
+export INPUT_BUILD_COMMAND="./fakebuild.sh; ./second.sh"
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && nothing_written && grep -q 'manifest id io.acme.two is not bound' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
 t "a customer release reads no binding map"
 fresh_repo; base_env; export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext INPUT_CONSOLE_TEAM=acme AWS_ACCESS_KEY_ID=x
 rm "$S3/publishers_extension-publishers.json"

@@ -5,6 +5,14 @@
 
 _publishers_key="publishers/extension-publishers.json"
 
+# prod_console <url>: return 0 when the URL's host is the production console, under either of its names.
+prod_console() {
+  local host=${1#*://}
+  host="${host%%/*}"; host="${host%%:*}"
+  case "${host,,}" in console.duplocloud.com|console.prod-secure.duplocloud.net) return 0 ;; esac
+  return 1
+}
+
 # load_publishers <bucket> <file>: fetch the binding map into <file>. Exit 1 when it cannot be read or is malformed.
 load_publishers() {
   local bucket=$1 file=$2 out

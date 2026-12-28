@@ -22,8 +22,8 @@ a console key.
 | `signing-cert` | no | | The publisher's certificate. Required in DuploCloud's organizations. |
 | `armdot-license` | no | | Secret. Base64 of the ArmDot license file. Required in DuploCloud's organizations, ignored elsewhere. |
 | `armdot-config-token` | no | | Secret. A GitHub token that can read `duplocloud-internal/.github`, where the ArmDot build files live; the release bot token. Required in DuploCloud's organizations, ignored elsewhere. |
-| `bundle-bucket` | no | `duplo-helpdesk-channels` | The S3 bucket the AWS backend uploads bundles to. |
-| `channel` | no | | Release channel for a non-prod build, such as `dev` or `rc`. The release is tagged `<slug>-<channel>-v<version>-sdk-<sdk>` and marked a prerelease, so it never takes the tag a main release of the same version uses. The channel changes only the tag and the prerelease flag; the console and the bucket come from `console-url`, `console-api-key` and `bundle-bucket`, so a `dev` run that keeps the prod values registers its build in the prod console as that version's artifact, and the later main run of the version fails on `differs`. Point those inputs at the dev console for a channel run. |
+| `bundle-bucket` | no | `duplo-helpdesk-channels` | The S3 bucket the AWS backend uploads bundles to. In a DuploCloud organization the manifest id bindings are read from it too. |
+| `channel` | no | | Release channel for a non-prod build, such as `dev` or `rc`. The release is tagged `<slug>-<channel>-v<version>-sdk-<sdk>` and marked a prerelease, so it never takes the tag a main release of the same version uses. The channel changes the tag and the prerelease flag, and lets a DuploCloud repository release to a non-prod console without AWS credentials. The console and the bucket come from `console-url`, `console-api-key` and `bundle-bucket`, so a `dev` run that keeps the prod values registers its build in the prod console as that version's artifact, and the later main run of the version fails on `differs`. Point those inputs at the dev console for a channel run. |
 
 ## What the caller provides
 
@@ -135,8 +135,8 @@ signing-key screens in `docs/platform_owner/agent-publishers.md`, both in the co
 - In `duplocloud` and `duplocloud-internal`, each manifest id releases from one repository. The binding is the
   `manifest_ids` list under `extension_publisher_repositories` in ai-release's `terraform/prod/main.tf`. A build whose
   id is bound to another repository, or to none, fails before anything is signed, tagged or registered. The job also
-  fails before the build when it cannot read the bindings, or when a release without a `channel` has no AWS
-  credentials, since the console's upload grant is not held to them.
+  fails before the build when it cannot read the bindings, or when a release has no AWS credentials,
+  since the console's upload grant is not held to them. Only a `channel` release to a non-prod console may go without.
 - With devkit's build command, an empty `DUPLO_HOST` or `DUPLO_TOKEN` fails before the build,
   naming the secret, since that build takes the SDK from the host and otherwise falls back to a local target.
 - A `name`, `description` or `changelog` set in a repository with more than one extension fails before the build, since
