@@ -12,6 +12,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/console.sh"
 # shellcheck source=scripts/lib/upload.sh
 . "$HERE/lib/upload.sh"
+# shellcheck source=scripts/lib/publishers.sh
+. "$HERE/lib/publishers.sh"
 
 # Inputs mapped onto the names the libraries and the signer read.
 export CONSOLE_API_KEY="${INPUT_CONSOLE_API_KEY:-}"
@@ -116,6 +118,18 @@ if [ "$devkit_build" = 1 ] && [ -n "$sdk_versions" ]; then
   sdk_versions="$(printf '%s\n' "${sdk_kept[@]}")"
 fi
 
+# --- The manifest id bindings. The publisher role writes only under the ids bound to this repository. The console's
+# upload grant is not held to them, so a DuploCloud release outside a channel must use the role. A channel release goes
+# to the dev console, which has no role to assume.
+publishers=""
+if [ "$(upload_backend)" = aws ]; then
+  publishers="$RUNNER_TEMP/extension-publishers.json"
+  load_publishers "$bundle_bucket" "$publishers" || exit 1
+elif duplo_org && [ -z "$channel" ]; then
+  echo "::error::a release in $GITHUB_REPOSITORY_OWNER needs AWS credentials. Run aws-actions/configure-aws-credentials with EXTENSION_PUBLISHER_ROLE_ARN before this action."
+  exit 1
+fi
+
 # --- License and build. The license applies only in DuploCloud's organizations, where it is required above. -------
 if duplo_org && [ -n "${INPUT_ARMDOT_LICENSE:-}" ]; then
   armdot_key="$RUNNER_TEMP/armdot.key"
@@ -147,6 +161,7 @@ for dir in "${dirs[@]}"; do
   while IFS= read -r zip; do [ -n "$zip" ] || continue; check_bundle "$zip" "$stamp_required" || exit 1; done <<<"$bl"
   first_zip="$(head -1 <<<"$bl")"
   id="$(unzip -p "$first_zip" manifest.json | jq -r '.id')"
+  if [ -n "$publishers" ]; then check_publisher "$publishers" "$id" "$GITHUB_REPOSITORY" || exit 1; fi
   uuid="$(agent_uuid "$id")" || exit 1
   dir_bundles["$dir"]="$bl"; dir_id["$dir"]="$id"; dir_uuid["$dir"]="$uuid"
 done

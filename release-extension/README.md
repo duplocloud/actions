@@ -132,6 +132,11 @@ signing-key screens in `docs/platform_owner/agent-publishers.md`, both in the co
   `armdot-config-token` fails the job before the build, and so does a fetch of the ArmDot build files that the token
   cannot make. DuploCloud releases are always signed and obfuscated. Elsewhere signing runs only when both a key and a
   certificate are supplied, and the two ArmDot inputs are ignored.
+- In `duplocloud` and `duplocloud-internal`, each manifest id releases from one repository. The binding is the
+  `manifest_ids` list under `extension_publisher_repositories` in ai-release's `terraform/prod/main.tf`. A build whose
+  id is bound to another repository, or to none, fails before anything is signed, tagged or registered. The job also
+  fails before the build when it cannot read the bindings, or when a release without a `channel` has no AWS
+  credentials, since the console's upload grant is not held to them.
 - With devkit's build command, an empty `DUPLO_HOST` or `DUPLO_TOKEN` fails before the build,
   naming the secret, since that build takes the SDK from the host and otherwise falls back to a local target.
 - A `name`, `description` or `changelog` set in a repository with more than one extension fails before the build, since
