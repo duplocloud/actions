@@ -1,0 +1,27 @@
+name: Test gitleaks-scan
+
+on:
+  pull_request:
+    paths:
+      - 'gitleaks-scan/**'
+      - '.github/workflows/test-gitleaks-scan.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'gitleaks-scan/**'
+      - '.github/workflows/test-gitleaks-scan.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Run the tests
+        run: gitleaks-scan/tests/run.sh
+      - name: Scan this repository with the action
+        uses: ./gitleaks-scan
