@@ -161,6 +161,23 @@ rc_put=$(grep -n 'put-object' "$WORK/log" | head -1 | cut -d: -f1)
 t "the console key and signing key never appear in the logged argv"
 if ! grep -q 'console-key-xyz' "$WORK/log"; then ok; else bad "key in log"; fi
 
+t "a release that lands mutable warns, naming the tag"
+fresh_repo; base_env; export GITHUB_REPOSITORY_OWNER=acme AWS_ACCESS_KEY_ID=x GH_IMMUTABLE=false
+rc="$(run_release)"
+[ "$rc" -eq 0 ] && grep -q '::warning::hello-v1.0.0-sdk-1.0.0 landed mutable (immutable=false)' "$WORK/out" && ok || bad "rc=$rc $(cat "$WORK/out")"
+unset GH_IMMUTABLE
+
+t "an immutable release gets no mutable warning"
+fresh_repo; base_env; export GITHUB_REPOSITORY_OWNER=acme AWS_ACCESS_KEY_ID=x
+rc="$(run_release)"
+[ "$rc" -eq 0 ] && ! grep -q 'landed mutable' "$WORK/out" && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a release whose settings cannot be read warns with immutable=unknown and still succeeds"
+fresh_repo; base_env; export GITHUB_REPOSITORY_OWNER=acme AWS_ACCESS_KEY_ID=x GH_API_RC=1
+rc="$(run_release)"
+[ "$rc" -eq 0 ] && grep -q 'landed mutable (immutable=unknown)' "$WORK/out" && ok || bad "rc=$rc $(cat "$WORK/out")"
+unset GH_API_RC
+
 t "a DuploCloud build gets the four ArmDot files, fetched with the config token, and their directory in DUPLO_ARMDOT_DIR"
 fresh_repo; base_env
 export GITHUB_REPOSITORY_OWNER=duplocloud GITHUB_REPOSITORY=duplocloud/ext AWS_ACCESS_KEY_ID=x GH_TOKEN=ghtok

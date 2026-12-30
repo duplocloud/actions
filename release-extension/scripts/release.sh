@@ -204,6 +204,12 @@ for dir in "${dirs[@]}"; do
         echo "::error::$tag — gh release create failed."; rm -rf "$workdir"; failed=$((failed + 1)); continue
       fi
       released=$((released + 1))
+      # An asset replaced at a mutable tag no longer matches the sha256 the console registered from it.
+      immutable="$(gh api "repos/{owner}/{repo}/releases/tags/$tag" --jq '.immutable' 2>/dev/null || true)"
+      if [ "$immutable" != true ]; then
+        echo "::warning::$tag landed mutable (immutable=${immutable:-unknown}). A repository admin turns on immutable releases" \
+          "under Settings, General, Releases. Releases published before that stay mutable."
+      fi
     fi
 
     sha256="$(shasum -a 256 "$workzip" | cut -d' ' -f1)"
