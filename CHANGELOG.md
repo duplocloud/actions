@@ -14,6 +14,7 @@ and this project adheres to
 
 ### Changed
 
+- Bumped the default duploctl version from 0.4.5 to 0.5.0, which sends the CI and WAF headers and ships the `appservice`, `hd_lambda`, `hd_cronjob`, `hd_job` waiter, `aws_credentials` and `k8s_credentials` commands; the helpdesk action READMEs no longer need `version: main, from-source: true`
 - `release-extension`: the bundle may be named `agent.zip` (the devkit's name since its rename to agents) or `extension.zip`; the release assets carry the bundle's name, while the uploaded object keeps the `extension.zip` key the installer reads.
 
 ### Fixed

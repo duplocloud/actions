@@ -44,10 +44,6 @@ workspace-scoped, so `DUPLO_TENANT` is not used. The action works against
 both an integrated portal and a standalone AI HelpDesk (`DUPLO_HOST` set to
 the helpdesk URL, `DUPLO_TOKEN` a `dahp_` API token).
 
-> **Note:** the `appservice` and `hd_lambda` duploctl commands are newer than
-> the 0.4.5 release. Until the next duploctl release, install from source in
-> the setup action: `with: { version: main, from-source: true }`.
-
 ## Example Usage
 
 ### Update an EKS AppService image

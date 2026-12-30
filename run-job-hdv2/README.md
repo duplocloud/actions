@@ -12,11 +12,6 @@ AI HelpDesk (`DUPLO_HOST` set to the helpdesk URL, `DUPLO_TOKEN` a `dahp_`
 API token). Only `DUPLO_HOST` and `DUPLO_TOKEN` are needed; `DUPLO_TENANT`
 is not used.
 
-> **Note:** requires a duploctl with the `hd_job` completion waiter
-> (duplocloud/duploctl#289, newer than the 0.4.5 release). Until the next
-> duploctl release, install from source in the setup action:
-> `with: { version: main, from-source: true }`.
-
 ## Inputs
 
 | Name | Description | Required | Default |
@@ -78,9 +73,6 @@ jobs:
 
     - name: Duplo Setup
       uses: duplocloud/actions@main
-      with:
-        version: main
-        from-source: true
 
     - name: Run Migration Job
       uses: duplocloud/actions/run-job-hdv2@main
