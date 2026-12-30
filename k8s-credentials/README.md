@@ -14,10 +14,6 @@ AI HelpDesk (`DUPLO_HOST` set to the helpdesk URL, `DUPLO_TOKEN` a `dahp_`
 API token). Only `DUPLO_HOST` and `DUPLO_TOKEN` are needed; `DUPLO_TENANT`
 is not used.
 
-> **Note:** the `k8s_credentials` duploctl command is newer than the 0.4.5
-> release. Until the next duploctl release, install from source in the setup
-> action: `with: { version: main, from-source: true }`.
-
 ## Inputs
 
 | Name | Description | Required | Default |
@@ -73,9 +69,6 @@ jobs:
     steps:
     - name: Duplo Setup
       uses: duplocloud/actions@main
-      with:
-        version: main
-        from-source: true
 
     - name: K8s Credentials
       uses: duplocloud/actions/k8s-credentials@main

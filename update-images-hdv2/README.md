@@ -16,10 +16,6 @@ AI HelpDesk (`DUPLO_HOST` set to the helpdesk URL, `DUPLO_TOKEN` a `dahp_`
 API token). Only `DUPLO_HOST` and `DUPLO_TOKEN` are needed; `DUPLO_TENANT`
 is not used.
 
-> **Note:** the `appservice`/`hd_lambda`/`hd_cronjob` duploctl commands are
-> newer than the 0.4.5 release. Until the next duploctl release, install
-> from source in the setup action: `with: { version: main, from-source: true }`.
-
 ## Inputs
 
 | Name | Description | Required | Default |
@@ -37,9 +33,6 @@ One of `workspace` or `workspace_id` is required (via input or environment).
 ```yaml
     - name: Duplo Setup
       uses: duplocloud/actions@main
-      with:
-        version: main
-        from-source: true
 
     - name: Update Images
       uses: duplocloud/actions/update-images-hdv2@main
