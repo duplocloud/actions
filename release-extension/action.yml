@@ -49,10 +49,10 @@ inputs:
     required: false
     default: ./scripts/build-all.sh
   channel:
-    description: Release channel for a non-prod build, such as dev or rc. Lowercase letters and digits. The GitHub release is tagged <slug>-<channel>-v<version>-sdk-<sdk> and marked a prerelease, so it never occupies the tag a main release of the same version takes. Empty releases as before.
+    description: Release channel for a non-prod build, such as dev or rc. Lowercase letters and digits. The GitHub release is tagged <slug>-<channel>-v<version>-sdk-<sdk> and marked a prerelease, so it never occupies the tag a main release of the same version takes. In a DuploCloud organization, only a channel release to a non-prod console may run without AWS credentials. Empty releases as before.
     required: false
   bundle-bucket:
-    description: The S3 bucket the AWS backend uploads bundles to.
+    description: The S3 bucket the AWS backend uploads bundles to. In a DuploCloud organization the manifest id bindings are read from it too.
     required: false
     default: duplo-helpdesk-channels
 

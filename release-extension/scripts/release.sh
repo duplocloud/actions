@@ -12,6 +12,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/console.sh"
 # shellcheck source=scripts/lib/upload.sh
 . "$HERE/lib/upload.sh"
+# shellcheck source=scripts/lib/publishers.sh
+. "$HERE/lib/publishers.sh"
 
 # Inputs mapped onto the names the libraries and the signer read.
 export CONSOLE_API_KEY="${INPUT_CONSOLE_API_KEY:-}"
@@ -116,6 +118,18 @@ if [ "$devkit_build" = 1 ] && [ -n "$sdk_versions" ]; then
   sdk_versions="$(printf '%s\n' "${sdk_kept[@]}")"
 fi
 
+# --- The manifest id bindings. The publisher role writes only under the ids bound to this repository. The console's
+# upload grant is not held to them, so a DuploCloud release must use the role. The exception is a channel release to a
+# non-prod console, whose branch the role does not trust and whose grant writes to the non-prod bucket.
+publishers=""
+if [ "$(upload_backend)" = aws ]; then
+  publishers="$RUNNER_TEMP/extension-publishers.json"
+  load_publishers "$bundle_bucket" "$publishers" || exit 1
+elif duplo_org && { [ -z "$channel" ] || prod_console "$CONSOLE_URL"; }; then
+  echo "::error::a release in $GITHUB_REPOSITORY_OWNER needs AWS credentials. Run aws-actions/configure-aws-credentials with EXTENSION_PUBLISHER_ROLE_ARN before this action."
+  exit 1
+fi
+
 # --- License and build. The license applies only in DuploCloud's organizations, where it is required above. -------
 if duplo_org && [ -n "${INPUT_ARMDOT_LICENSE:-}" ]; then
   armdot_key="$RUNNER_TEMP/armdot.key"
@@ -147,6 +161,16 @@ for dir in "${dirs[@]}"; do
   while IFS= read -r zip; do [ -n "$zip" ] || continue; check_bundle "$zip" "$stamp_required" || exit 1; done <<<"$bl"
   first_zip="$(head -1 <<<"$bl")"
   id="$(unzip -p "$first_zip" manifest.json | jq -r '.id')"
+  if [ -n "$publishers" ]; then
+    check_publisher "$publishers" "$id" "$GITHUB_REPOSITORY" || exit 1
+    # Every bundle is registered and uploaded under the first one's id, so a bundle carrying another id is refused.
+    while IFS= read -r zip; do
+      zip_id="$(unzip -p "$zip" manifest.json | jq -r '.id')"
+      [ "$zip_id" = "$id" ] && continue
+      echo "::error::$zip — carries manifest id $zip_id, but $first_zip carries $id. Every SDK build of an extension has one id."
+      exit 1
+    done <<<"$bl"
+  fi
   uuid="$(agent_uuid "$id")" || exit 1
   dir_bundles["$dir"]="$bl"; dir_id["$dir"]="$id"; dir_uuid["$dir"]="$uuid"
 done

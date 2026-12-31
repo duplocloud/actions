@@ -64,8 +64,12 @@ fresh_repo() {
   export LOG="$WORK/log" S3="$WORK/s3" CONSOLE="$WORK/console" ASSETS="$WORK/assets" RUNNER_TEMP="$WORK/rt"
   mkdir -p "$S3" "$CONSOLE" "$ASSETS" "$RUNNER_TEMP"; : > "$LOG"
   jq -n '[{manifest_id:"io.acme.tool",uuid:"a-1"}]' > "$CONSOLE/agents.json"
+  bind_ids '{"io.acme.tool":"duplocloud/ext"}'
   export ZSHA="deadbeef"
 }
+
+# bind_ids <json>: the bucket's map of manifest id to the repository it is bound to.
+bind_ids() { jq -nc --argjson m "$1" '{manifest_ids:$m}' > "$S3/publishers_extension-publishers.json"; }
 
 # Common inputs. Each test overrides what it needs.
 base_env() {
@@ -99,7 +103,7 @@ rc="$(run_release)"
 
 t "duplocloud whose ArmDot files cannot be fetched fails before the build"
 fresh_repo; base_env; export GITHUB_REPOSITORY_OWNER=duplocloud INPUT_SIGNING_KEY=k INPUT_SIGNING_CERT=c \
-  INPUT_ARMDOT_LICENSE="$(printf x | base64)" GH_CONFIG_RC=1
+  INPUT_ARMDOT_LICENSE="$(printf x | base64)" AWS_ACCESS_KEY_ID=x GH_CONFIG_RC=1
 rc="$(run_release)"
 [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && grep -q 'could not fetch armdot/ArmDot.Obfuscation.props' "$WORK/out" && ok || bad "rc=$rc $(cat "$WORK/out")"
 unset GH_CONFIG_RC
@@ -184,6 +188,94 @@ if [ "$rc" -eq 0 ] \
   && ! grep -qE '^(EXTENSION_SIGNING_KEY|CONSOLE_API_KEY|GH_TOKEN|INPUT_SIGNING_KEY|INPUT_CONSOLE_API_KEY|INPUT_ARMDOT_LICENSE|INPUT_ARMDOT_CONFIG_TOKEN)=' "$WORK/buildenv" \
   && grep -q '^ARMDOT_LICENSE_FILE_PATH=' "$WORK/buildenv"; then ok
 else bad "rc=$rc; $(grep -E 'SIGNING_KEY|CONSOLE_API_KEY|GH_TOKEN|ARMDOT' "$WORK/buildenv" 2>/dev/null)"; fi
+
+# --- The manifest id's repository binding ---------------------------------------------------------
+duplo_env() {
+  fresh_repo; base_env
+  export GITHUB_REPOSITORY_OWNER=duplocloud GITHUB_REPOSITORY=duplocloud/ext AWS_ACCESS_KEY_ID=x
+  export INPUT_SIGNING_KEY=k INPUT_SIGNING_CERT=c INPUT_ARMDOT_LICENSE="$(printf lic | base64)" BUILD_STAMP=1
+}
+# nothing_written: the run cut no release, wrote nothing to the console and put nothing in the bucket.
+nothing_written() { ! grep -qE 'gh release create|-X (POST|PATCH|PUT)|put-object' "$WORK/log"; }
+
+t "a manifest id bound to another repository fails before anything is written, naming both repositories"
+duplo_env; bind_ids '{"io.acme.tool":"duplocloud/owner"}'
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && nothing_written \
+  && grep -q 'manifest id io.acme.tool is bound to duplocloud/owner, so duplocloud/ext cannot release it' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a manifest id bound to no repository fails before anything is written"
+duplo_env; bind_ids '{"io.acme.other":"duplocloud/ext"}'
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && nothing_written && grep -q 'manifest id io.acme.tool is not bound to any repository' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "the id the build stamped is the one checked, not the source manifest's"
+duplo_env; bind_ids '{"io.acme.source":"duplocloud/ext","io.acme.tool":"duplocloud/owner"}'
+jq '.id = "io.acme.source"' extensions/hello/manifest.json > m && mv m extensions/hello/manifest.json
+git commit -qam source-id; export GITHUB_SHA="$(git rev-parse HEAD)"
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && nothing_written && grep -q 'io.acme.tool is bound to duplocloud/owner' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "an unreadable binding map fails before the build"
+duplo_env; rm "$S3/publishers_extension-publishers.json"
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && nothing_written && grep -q 'could not read the manifest id bindings' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a binding map with no manifest_ids object fails before the build"
+duplo_env; echo '{"manifest_ids":[]}' > "$S3/publishers_extension-publishers.json"
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && nothing_written && grep -q 'has no manifest_ids object' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a DuploCloud release with no AWS credentials fails before the build rather than using the console grant"
+duplo_env; unset AWS_ACCESS_KEY_ID
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && nothing_written && grep -q 'needs AWS credentials' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a DuploCloud channel release with no AWS credentials still uploads through the console, with no binding read"
+duplo_env; unset AWS_ACCESS_KEY_ID; export INPUT_CHANNEL=dev; rm "$S3/publishers_extension-publishers.json"
+rc="$(run_release)"
+[ "$rc" -eq 0 ] && grep -q 'https://s3.stub/' "$WORK/log" && ! grep -q '^aws ' "$WORK/log" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+unset INPUT_CHANNEL
+
+t "a DuploCloud channel release to the prod console with no AWS credentials fails before the build"
+for url in "" https://console.duplocloud.com/ https://Console.DuploCloud.com:443 https://console.prod-secure.duplocloud.net; do
+  duplo_env; unset AWS_ACCESS_KEY_ID; export INPUT_CHANNEL=rc INPUT_CONSOLE_URL="$url"
+  rc="$(run_release)"
+  [ "$rc" -ne 0 ] && [ ! -f "$WORK/built.marker" ] && nothing_written && grep -q 'needs AWS credentials' "$WORK/out" || break
+  url=done
+done
+[ "$url" = done ] && ok || bad "url=$url rc=$rc $(cat "$WORK/out")"
+unset INPUT_CHANNEL
+
+t "bundles for two SDK versions that carry different ids fail before anything is written"
+duplo_env; export INPUT_SDK_VERSIONS="$(printf '1.0.6\n1.0.7')" BUILD_SDKS="1.0.6 1.0.7"
+sed -i.bak 's/id:"io.acme.tool"/id:(if $s == "1.0.7" then "io.acme.other" else "io.acme.tool" end)/' fakebuild.sh
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && nothing_written && grep -q 'io.acme.other.*io.acme.tool' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "one unbound id among two extensions stops both"
+duplo_env; mkdir -p extensions/second
+jq '.id = "io.acme.two"' extensions/hello/manifest.json > extensions/second/manifest.json
+git add extensions; git commit -qm second; export GITHUB_SHA="$(git rev-parse HEAD)"
+sed -e 's#^dir=extensions/hello#dir=extensions/second#' -e 's/io.acme.tool/io.acme.two/' fakebuild.sh > second.sh; chmod +x second.sh
+export INPUT_BUILD_COMMAND="./fakebuild.sh; ./second.sh"
+rc="$(run_release)"
+[ "$rc" -ne 0 ] && nothing_written && grep -q 'manifest id io.acme.two is not bound' "$WORK/out" \
+  && ok || bad "rc=$rc $(cat "$WORK/out")"
+
+t "a customer release reads no binding map"
+fresh_repo; base_env; export GITHUB_REPOSITORY_OWNER=acme GITHUB_REPOSITORY=acme/ext INPUT_CONSOLE_TEAM=acme AWS_ACCESS_KEY_ID=x
+rm "$S3/publishers_extension-publishers.json"
+rc="$(run_release)"
+[ "$rc" -eq 0 ] && ! grep -q '^aws ' "$WORK/log" && ok || bad "rc=$rc $(cat "$WORK/out")"
 
 # --- Fresh release, console backend (customer) ---------------------------------------------------
 t "a customer console-backend build uploads only the zip through the console grant"

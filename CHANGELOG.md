@@ -14,6 +14,7 @@ and this project adheres to
 
 ### Changed
 
+- `release-extension`: in a DuploCloud organization, each manifest id releases from one repository. A build whose id is bound to another repository, or to none, fails before anything is signed, tagged or registered. A release now needs AWS credentials for the publisher role, except a `channel` release to a non-prod console. Nothing changes for a repository outside DuploCloud's organizations.
 - Bumped the default duploctl version from 0.4.5 to 0.5.0, which sends the CI and WAF headers and ships the `appservice`, `hd_lambda`, `hd_cronjob`, `hd_job` waiter, `aws_credentials` and `k8s_credentials` commands; the helpdesk action READMEs no longer need `version: main, from-source: true`
 - `release-extension`: the bundle may be named `agent.zip` (the devkit's name since its rename to agents) or `extension.zip`; the release assets carry the bundle's name, while the uploaded object keeps the `extension.zip` key the installer reads.
 
