@@ -1,0 +1,22 @@
+name: Gitleaks Scan
+description: Scan a checkout's commits for secrets with DuploCloud's Gitleaks rules.
+inputs:
+  full-history:
+    description: Scan every commit in the checkout instead of only the ones this event adds.
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+
+  - name: Scan for secrets
+    shell: bash
+    env:
+      FULL_HISTORY: ${{ inputs.full-history }}
+      EVENT_NAME: ${{ github.event_name }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      PUSH_BEFORE: ${{ github.event.before }}
+      PUSH_AFTER: ${{ github.event.after }}
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+    run: $GITHUB_ACTION_PATH/gitleaks-scan.sh

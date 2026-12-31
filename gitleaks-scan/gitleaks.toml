@@ -1,0 +1,17 @@
+title = "gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "duplocloud-api-key"
+description = "Detected DuploCloud API key which could compromise security by exposing sensitive API access."
+regex = '''AQAAANCMnd8BFdERjHoAwE_Cl-sB[A-Za-z0-9/\+\=\-_\.]{20,}'''
+keywords = [
+    "AQAAANCMnd8BFdERjHoAwE_Cl-sB",
+]
+
+[[allowlists]]
+targetRules = ["curl-auth-header"]
+description = "Doc/example placeholder, not a secret. Anchored, since a stopword substring would let any secret carrying the marker through."
+regexes = ['''^YOUR_TOKEN$''']

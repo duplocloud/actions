@@ -1,0 +1,25 @@
+# Expectations for gitleaks.toml.
+#
+# One row per case. run.sh writes each token into its own fixture file as
+# curl -H "Authorization: Bearer <token>" https://api.example.com
+# because curl-auth-header matches across newlines, so two cases sharing a file
+# produce one finding spanning both and neither can be attributed.
+#
+# token substitutions, so no complete secret-shaped literal is committed here:
+#   {{rand}}   40 random hex chars, a generic high-entropy token
+#   {{duplo}}  the duplocloud-api-key prefix followed by 24 random hex chars
+#
+# expect is per rule. A fixture can fire other default rules without affecting its row.
+#
+# name	rule	expect	token
+placeholder-exact	curl-auth-header	clean	YOUR_TOKEN
+placeholder-dollar	curl-auth-header	clean	$TOKEN
+placeholder-dollar-braced	curl-auth-header	clean	${TOKEN}
+real-token	curl-auth-header	fires	{{rand}}
+real-token-marker-appended	curl-auth-header	fires	{{rand}}YOUR_TOKEN
+duplo-key	duplocloud-api-key	fires	{{duplo}}
+duplo-key-marker-appended	duplocloud-api-key	fires	{{duplo}}YOUR_TOKEN
+sibling-lowercase	curl-auth-header	fires	your_token
+sibling-hyphenated	curl-auth-header	fires	YOUR-TOKEN
+sibling-suffixed	curl-auth-header	fires	YOUR_TOKEN_HERE
+sibling-api-key	curl-auth-header	fires	YOUR_API_KEY

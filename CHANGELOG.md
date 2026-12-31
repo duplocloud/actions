@@ -8,9 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Root action sets `DUPLO_CI=github` and takes an optional `waf` input exported as `DUPLO_WAF`, so duploctl sends `X-Duplo-CI`/`X-Duplo-Waf` for the DuploCloud WAF ([DUPLO-45208](https://app.clickup.com/t/8655600/DUPLO-45208))
+
 ### Changed
 
 - `release-extension`: in a DuploCloud organization, each manifest id releases from one repository. A build whose id is bound to another repository, or to none, fails before anything is signed, tagged or registered. A release now needs AWS credentials for the publisher role, except a `channel` release to a non-prod console. Nothing changes for a repository outside DuploCloud's organizations.
+- Bumped the default duploctl version from 0.4.5 to 0.5.0, which sends the CI and WAF headers and ships the `appservice`, `hd_lambda`, `hd_cronjob`, `hd_job` waiter, `aws_credentials` and `k8s_credentials` commands; the helpdesk action READMEs no longer need `version: main, from-source: true`
 - `release-extension`: the bundle may be named `agent.zip` (the devkit's name since its rename to agents) or `extension.zip`; the release assets carry the bundle's name, while the uploaded object keeps the `extension.zip` key the installer reads.
 
 ### Fixed
@@ -19,6 +24,7 @@ and this project adheres to
 
 ### Added
 
+- New `gitleaks-scan` action: scans a checkout for secrets with DuploCloud's Gitleaks rules, over the commits the event adds or, with `full-history: true`, over all of them.
 - `release-extension`: new `channel` input for non-prod releases. A release with a channel is tagged `<slug>-<channel>-v<version>-sdk-<sdk>` and marked a prerelease, so a dev or RC build of a version never occupies the tag the main release of that version takes, and a resumed run reads back only its own channel's release.
 - `release-extension`: with devkit's build command, an empty `DUPLO_HOST` or `DUPLO_TOKEN` fails the job before the build, naming the secret. The build otherwise fell back to devkit's local target and failed on a connection refused.
 - `release-extension`: new `armdot-config-token` input, required in DuploCloud's organizations. The ArmDot build files moved out of the public devkit into `armdot/` in the private `duplocloud-internal/.github`; a licensed build fetches them with this token before the build and passes their directory to devkit's build as `DUPLO_ARMDOT_DIR`. The token is stripped from the build's environment with the other credentials. Nothing changes for a repository outside DuploCloud's organizations.
